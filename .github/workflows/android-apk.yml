@@ -1,0 +1,75 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/MobileI2VConsole/**"
+      - "MobileI2VConsole.sln"
+      - ".github/workflows/android-apk.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build installable APK (ARM64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Install .NET MAUI Android workload
+        run: dotnet workload install maui-android
+
+      - name: Restore NuGet packages
+        run: dotnet restore src/MobileI2VConsole/MobileI2VConsole.csproj
+
+      - name: Publish ARM64 APK
+        run: |
+          dotnet publish src/MobileI2VConsole/MobileI2VConsole.csproj \
+            --configuration Debug \
+            --framework net10.0-android \
+            --runtime android-arm64 \
+            --no-restore \
+            -p:AndroidPackageFormat=apk
+
+      - name: Verify APK output
+        shell: bash
+        run: |
+          find src/MobileI2VConsole/bin/Debug/net10.0-android -type f -name "*.apk" -print
+          test -n "$(find src/MobileI2VConsole/bin/Debug/net10.0-android -type f -name "*.apk" -print -quit)"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MobileI2V-Android-ARM64-APK
+          path: src/MobileI2VConsole/bin/Debug/net10.0-android/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
