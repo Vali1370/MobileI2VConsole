@@ -43,7 +43,7 @@ public class ModelManagerService : IModelManager, IDisposable
             {
                 ModelName = model.Name,
                 DownloadProgress = 0,
-                IsDownloaded = true,
+                IsDownloaded = false,
                 IsLoaded = false
             };
         }
@@ -193,8 +193,13 @@ public class ModelManagerService : IModelManager, IDisposable
         return Task.CompletedTask;
     }
 
-    public bool IsModelDownloaded(string modelName) =>
-        _status.TryGetValue(modelName, out var s) && s.IsDownloaded;
+    public bool IsModelDownloaded(string modelName)
+    {
+        var exists = File.Exists(Path.Combine(_fileService.GetModelsDirectory(), modelName));
+        if (_status.TryGetValue(modelName, out var status))
+            _status[modelName] = status with { IsDownloaded = exists, DownloadProgress = exists ? 1.0 : 0.0 };
+        return exists;
+    }
 
     public bool IsModelLoaded(string modelName) =>
         _status.TryGetValue(modelName, out var s) && s.IsLoaded;
@@ -204,17 +209,8 @@ public class ModelManagerService : IModelManager, IDisposable
 
     public async Task<string> GetModelPathAsync(string modelName)
     {
-        var cachePath = Path.Combine(FileSystem.CacheDirectory, modelName);
-
-        if (!File.Exists(cachePath))
-        {
-            using var asset = await FileSystem.OpenAppPackageFileAsync(modelName);
-            using var file = File.Create(cachePath);
-            await asset.CopyToAsync(file);
-        }
-
-        return cachePath;
-        //Path.Combine(_fileService.GetModelsDirectory(), modelName);
+        await _fileService.InitializeAsync();
+        return Path.Combine(_fileService.GetModelsDirectory(), modelName);
     }
 
     // Synchronous wrapper used in unit tests / legacy callers
@@ -223,14 +219,22 @@ public class ModelManagerService : IModelManager, IDisposable
         return Path.Combine(FileSystem.CacheDirectory, modelName);
     }
 
-    public IReadOnlyList<ModelStatus> GetAllStatus() =>
-        Models.Select(m => _status.GetValueOrDefault(m.Name, new ModelStatus
+    public IReadOnlyList<ModelStatus> GetAllStatus()
+    {
+        return Models.Select(model =>
         {
-            ModelName = m.Name,
-            DownloadProgress = 0,
-            IsDownloaded = false,
-            IsLoaded = false
-        })).ToList().AsReadOnly();
+            var exists = File.Exists(Path.Combine(_fileService.GetModelsDirectory(), model.Name));
+            var status = _status.GetValueOrDefault(model.Name, new ModelStatus
+            {
+                ModelName = model.Name,
+                DownloadProgress = 0,
+                IsDownloaded = false,
+                IsLoaded = false
+            }) with { IsDownloaded = exists, DownloadProgress = exists ? 1.0 : 0.0 };
+            _status[model.Name] = status;
+            return status;
+        }).ToList().AsReadOnly();
+    }
 
     public async Task ClearCacheAsync()
     {
