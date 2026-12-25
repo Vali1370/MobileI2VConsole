@@ -125,7 +125,7 @@ public partial class HomeViewModel : ObservableObject
                 DownloadStatusText = $"Downloading {status.ModelName}... {status.DownloadProgress:P0}";
             });
 
-            var success = true;// all models are bundled in assets, so no download is needed. //await _modelManager.DownloadModelsAsync(progress);
+            var success = await _modelManager.DownloadModelsAsync(progress, CancellationToken.None);
             if (success)
             {
                 IsModelDownloaded = true;
@@ -192,24 +192,9 @@ public partial class HomeViewModel : ObservableObject
             return;
         }
 
-        // Try extracting bundled models from app package (Resources/Raw)
-        DownloadStatusText = "Extracting bundled models...";
-        try
-        {
-            var success = await _modelManager.DownloadModelsAsync(null);
-            if (success)
-            {
-                IsModelDownloaded = true;
-                DownloadStatusText = "All models ready";
-            }
-            else
-            {
-                DownloadStatusText = "Models need to be downloaded";
-            }
-        }
-        catch
-        {
-            DownloadStatusText = "Models need to be downloaded";
-        }
+        // Do not start a multi-gigabyte download automatically on app launch.
+        // Let the user start it explicitly from the Download Models button.
+        IsModelDownloaded = false;
+        DownloadStatusText = "Models need to be downloaded";
     }
 }
