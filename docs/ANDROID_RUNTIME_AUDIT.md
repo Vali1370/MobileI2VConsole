@@ -73,3 +73,25 @@ Do not enable a “models ready” state or claim offline generation until all o
 6. An on-device test completes an image-to-video generation and records peak memory, runtime, output dimensions, and thermal behavior on the target device.
 
 Until then, keep automatic downloads disabled and report that the Android model package is not yet available.
+
+## Converter safety corrections (2026-12-26)
+
+The legacy ONNX converter previously loaded a filtered subset of the checkpoint with
+`strict=False`, allowed missing parameters and positional-embedding mismatches, and
+continued after ONNX Runtime verification errors. It also used a conditioning mask
+that marked every frame as conditioned and fixed `flow_score` to a constant.
+
+The converter branch now:
+- requires every trainable parameter to exist and have the exact expected shape;
+- rejects non-finite weights and all non-positional shape mismatches;
+- uses strict state-dict loading, regenerating only deterministic positional buffers;
+- matches the official FlowEuler mask contract: first frame conditioned, generated
+  frames unconditioned;
+- exposes `flow_score` as an explicit input; and
+- requires two numerical ONNX-vs-PyTorch parity checks on CPU to pass.
+
+These are code-level safeguards, not proof that the released checkpoint matches the
+vendored architecture. The actual `hybrid_371.pth` has not yet been loaded or tested
+against this converter, and no ONNX artifact has been approved for Android. Model
+downloads and app generation therefore remain disabled until checkpoint compatibility,
+export parity, and full pipeline tests pass.
