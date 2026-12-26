@@ -1250,7 +1250,13 @@ class Mobiledit(nn.Module):
         # Timestep and flow score conditioning
         num_patches = T * S
         timestep = timestep.unsqueeze(1).repeat(1, num_patches)
-        cond_mask = cond_mask.unsqueeze(1).repeat(1, num_patches)
+        if cond_mask.ndim == 1:
+            cond_mask = cond_mask.unsqueeze(1).expand(-1, num_patches)
+        elif cond_mask.ndim != 2 or cond_mask.shape[1] != num_patches:
+            raise ValueError(
+                f"cond_mask must have shape (B,) or (B, {num_patches}), "
+                f"got {tuple(cond_mask.shape)}"
+            )
         timestep = torch.min(timestep, (1.0 - cond_mask) * 1000)
         timestep = timestep / 1000.0
         t = self.t_embedder(timestep.to(x.dtype))  # (B, N, D)
@@ -1391,41 +1397,39 @@ def mobiledit_300m_P1_D16(**kwargs):
 # ============================================================
 
 class MobileditONNXWrapper(nn.Module):
-    """ONNX-friendly wrapper around Mobiledit.
+    """ONNX-friendly wrapper matching the official FlowEuler conditioning contract.
 
-    Exposes a clean forward(latent, text_emb, timestep) interface.
-    guide_image and flow_score are injected as constants.
-
-    NOTE: text_emb is passed to the model's transformer blocks but
-    neither SanaBlock_cross nor SanaBlock_vanila use the y argument
-    in their forward — they only do self-attention + MLP.
-    As a result, the JIT tracer prunes text_emb from the exported
-    ONNX graph (only latent and timestep remain as inputs).
+    The first latent frame is conditioned (mask=1); all generated frames
+    remain denoisable (mask=0). flow_score is an explicit model input.
+    The text embedding is kept as a correctly shaped input for the original
+    model interface, although the current vendored blocks do not consume it.
     """
 
     def __init__(self, model):
         super().__init__()
         self.model = model
 
-    def forward(self, latent, text_emb, timestep):
+    def forward(self, latent, text_emb, timestep, flow_score):
         """
         Args:
-            latent: (B, C, T, H, W) latent video tensor
-            text_emb: (B, 1, L, C) text embeddings — UNUSED by blocks,
-                pruned from ONNX graph by JIT tracer.
-            timestep: (B,) or (B, 1) diffusion timestep
-        Returns:
-            (B, C_out, T, H, W) predicted denoised latent
+            latent: (B, 128, 17, H, W) latent video tensor
+            text_emb: (B, 1, 300, 896) text embeddings
+            timestep: (B,) diffusion timestep
+            flow_score: (B,) conditioning score from the pipeline
         """
-        B = latent.shape[0]
-
-        # guide_image: use first frame of latent
+        batch, _, frames, height, width = latent.shape
         guide_image = latent[:, :, :1, :, :]
 
-        # cond_mask: always 1.0 (fully conditioned)
-        cond_mask = torch.ones(B, device=latent.device, dtype=latent.dtype)
+        # Match FlowEuler.sample(): only the first frame is conditioned.
+        first_frame = torch.ones(
+            (batch, height * width), device=latent.device, dtype=latent.dtype
+        )
+        generated_frames = torch.zeros(
+            (batch, (frames - 1) * height * width),
+            device=latent.device, dtype=latent.dtype,
+        )
+        cond_mask = torch.cat((first_frame, generated_frames), dim=1)
 
-        # flow_score: default 2.0
-        flow_score = torch.full((B,), 2.0, device=latent.device, dtype=latent.dtype)
-
-        return self.model(latent, timestep, guide_image, text_emb, cond_mask, flow_score)
+        return self.model(
+            latent, timestep, guide_image, text_emb, cond_mask, flow_score
+        )
