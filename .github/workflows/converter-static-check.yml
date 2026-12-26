@@ -1,0 +1,33 @@
+name: Converter Static Checks
+
+on:
+  push:
+    branches:
+      - fix/block-unverified-model-downloads
+      - fix/strict-mobilei2v-checkpoint-validation
+  pull_request:
+    branches:
+      - fix/block-unverified-model-downloads
+      - main
+
+jobs:
+  python-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Check patch whitespace
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git diff --check "${{ github.event.pull_request.base.sha }}...HEAD"
+          else
+            git diff --check HEAD^ HEAD
+          fi
+      - name: Compile converter Python files
+        run: python -m compileall -q scripts/convert

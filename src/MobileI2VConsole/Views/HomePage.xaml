@@ -10,7 +10,6 @@
     <ScrollView>
         <VerticalStackLayout Spacing="16" Padding="20">
 
-            <!-- Header -->
             <Label Text="Image to Video"
                    FontSize="28"
                    FontAttributes="Bold"
@@ -22,7 +21,6 @@
                    TextColor="Gray"
                    Margin="0,0,0,10" />
 
-            <!-- Image Preview Area -->
             <Border StrokeShape="RoundRectangle 16"
                     Stroke="Gray"
                     StrokeThickness="1"
@@ -41,7 +39,6 @@
                 </Grid>
             </Border>
 
-            <!-- Image Source Buttons -->
             <HorizontalStackLayout Spacing="12" HorizontalOptions="Center">
                 <Button Text="📁 Gallery"
                         Command="{Binding PickImageCommand}"
@@ -57,44 +54,23 @@
                         Padding="16,10" />
             </HorizontalStackLayout>
 
-            <!-- Prompt Input -->
-            <Label Text="Prompt (optional)"
+            <Label Text="Motion prompt (not active in the current upstream on-device model)"
                    FontSize="14"
                    FontAttributes="Bold"
                    Margin="0,10,0,0" />
             <Entry Text="{Binding PromptText}"
-                   Placeholder="Describe the motion (e.g., 'waves crashing')"
+                   Placeholder="Text conditioning is not available in this model path"
                    BackgroundColor="#2A2A2A"
                    TextColor="White"
                    PlaceholderColor="Gray"
-                   FontSize="14" />
+                   FontSize="14"
+                   IsEnabled="False" />
 
-            <!-- Prompt Templates -->
-            <Label Text="Quick Templates"
+            <Label Text="Prompt templates are hidden until text conditioning is implemented."
                    FontSize="12"
-                   TextColor="Gray" />
-            <CollectionView ItemsSource="{Binding PromptTemplates}"
-                            HeightRequest="50"
-                            ItemsLayout="HorizontalList">
-                <CollectionView.ItemTemplate>
-                    <DataTemplate x:DataType="vm:HomeViewModel">
-                        <Border StrokeShape="RoundRectangle 20"
-                                Stroke="#4A90D9"
-                                StrokeThickness="1"
-                                Padding="14,8"
-                                Margin="2"
-                                BackgroundColor="#1E3A5F">
-                            <Border.GestureRecognizers>
-                                <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:HomeViewModel}}, Path=ApplyTemplateCommand}"
-                                                      CommandParameter="{Binding .}" />
-                            </Border.GestureRecognizers>
-                            <Label Text="{Binding Name}" FontSize="12" TextColor="White" />
-                        </Border>
-                    </DataTemplate>
-                </CollectionView.ItemTemplate>
-            </CollectionView>
+                   TextColor="Gray"
+                   IsVisible="False" />
 
-            <!-- Model Status & Download -->
             <Border StrokeShape="RoundRectangle 12"
                     Stroke="#4A90D9"
                     StrokeThickness="0.5"
@@ -109,7 +85,7 @@
                                  ProgressColor="#4A90D9"
                                  IsVisible="{Binding IsDownloading}"
                                  HeightRequest="6" />
-                    <Button Text="Download Models"
+                    <Button Text="Check Model Files"
                             Command="{Binding DownloadModelsCommand}"
                             IsVisible="{Binding IsDownloadNeeded}"
                             BackgroundColor="#E94560"
@@ -121,7 +97,6 @@
                 </VerticalStackLayout>
             </Border>
 
-            <!-- Generate Button -->
             <Button Text="✨ Generate Video"
                     Command="{Binding GenerateCommand}"
                     BackgroundColor="#4A90D9"

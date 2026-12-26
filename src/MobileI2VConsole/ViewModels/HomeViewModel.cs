@@ -33,7 +33,7 @@ public partial class HomeViewModel : ObservableObject
     private double downloadProgress;
 
     [ObservableProperty]
-    private string downloadStatusText = "Models need to be downloaded";
+    private string downloadStatusText = "Verified Android model package is not available yet.";
 
     public ObservableCollection<PromptTemplate> PromptTemplates { get; } = new();
 
@@ -63,34 +63,26 @@ public partial class HomeViewModel : ObservableObject
     partial void OnSelectedImagePathChanged(string? value)
     {
         if (value != null && File.Exists(value))
-        {
             ImagePreview = ImageSource.FromFile(value);
-        }
     }
 
     private void LoadPromptTemplates()
     {
         try
         {
-            // Try loading from embedded resource
-            var assembly = typeof(HomeViewModel).Assembly;
             using var stream = FileSystem.OpenAppPackageFileAsync("PromptTemplates.json").Result;
-            if (stream != null)
+            using var reader = new StreamReader(stream);
+            var json = reader.ReadToEnd();
+            var templates = JsonSerializer.Deserialize<List<PromptTemplate>>(json);
+            if (templates != null)
             {
-                using var reader = new StreamReader(stream);
-                var json = reader.ReadToEnd();
-                var templates = JsonSerializer.Deserialize<List<PromptTemplate>>(json);
-                if (templates != null)
-                {
-                    PromptTemplates.Clear();
-                    foreach (var t in templates)
-                        PromptTemplates.Add(t);
-                }
+                PromptTemplates.Clear();
+                foreach (var template in templates)
+                    PromptTemplates.Add(template);
             }
         }
-        catch(Exception ex)
+        catch
         {
-            // Fallback defaults
             PromptTemplates.Add(new PromptTemplate { Name = "Gentle Motion", Prompt = "gentle motion, smooth and subtle movement", Icon = "🌊" });
             PromptTemplates.Add(new PromptTemplate { Name = "Cinematic Pan", Prompt = "cinematic panning shot, slow camera movement", Icon = "🎬" });
         }
@@ -101,9 +93,7 @@ public partial class HomeViewModel : ObservableObject
     {
         var result = await _mediaPicker.PickImageAsync();
         if (result != null)
-        {
             SelectedImagePath = result.FullPath;
-        }
     }
 
     [RelayCommand]
@@ -111,9 +101,7 @@ public partial class HomeViewModel : ObservableObject
     {
         var result = await _mediaPicker.CaptureImageAsync();
         if (result != null)
-        {
             SelectedImagePath = result.FullPath;
-        }
     }
 
     [RelayCommand]
@@ -126,25 +114,21 @@ public partial class HomeViewModel : ObservableObject
     private async Task DownloadModelsAsync()
     {
         IsDownloading = true;
-        DownloadStatusText = "Downloading models...";
+        DownloadProgress = 0;
+        DownloadStatusText = "Checking for a verified Android model package...";
         try
         {
-            var progress = new Progress<ModelStatus>(status =>
-            {
-                DownloadProgress = status.DownloadProgress;
-                DownloadStatusText = $"Downloading {status.ModelName}... {status.DownloadProgress:P0}";
-            });
-
-            var success = await _modelManager.DownloadModelsAsync(progress, CancellationToken.None);
+            var success = await _modelManager.DownloadModelsAsync(null, CancellationToken.None);
             if (success)
             {
                 IsModelDownloaded = true;
-                DownloadStatusText = "All models ready";
+                DownloadStatusText = "Verified model package ready.";
             }
         }
         catch (Exception ex)
         {
-            DownloadStatusText = $"Download failed: {ex.Message}";
+            IsModelDownloaded = false;
+            DownloadStatusText = $"Models unavailable: {ex.Message}";
         }
         finally
         {
@@ -163,8 +147,10 @@ public partial class HomeViewModel : ObservableObject
 
         if (!IsModelDownloaded)
         {
-            await Shell.Current.DisplayAlert("Models Not Ready", 
-                "Please download the AI models first.", "OK");
+            await Shell.Current.DisplayAlert(
+                "Models Not Ready",
+                "A verified Android model package is not available in this build. Video generation is disabled until the Android models are exported and validated.",
+                "OK");
             return;
         }
 
@@ -192,19 +178,13 @@ public partial class HomeViewModel : ObservableObject
         await CheckAndExtractModelsAsync();
     }
 
-    private async Task CheckAndExtractModelsAsync()
+    private Task CheckAndExtractModelsAsync()
     {
         var statuses = _modelManager.GetAllStatus();
-        if (statuses.All(s => s.IsDownloaded))
-        {
-            IsModelDownloaded = true;
-            DownloadStatusText = "All models ready";
-            return;
-        }
-
-        // Do not start a multi-gigabyte download automatically on app launch.
-        // Let the user start it explicitly from the Download Models button.
-        IsModelDownloaded = false;
-        DownloadStatusText = "Models need to be downloaded";
+        IsModelDownloaded = statuses.Count > 0 && statuses.All(status => status.IsDownloaded);
+        DownloadStatusText = IsModelDownloaded
+            ? "Verified Android model package ready."
+            : "Verified Android model package is not available yet. No model download will be attempted.";
+        return Task.CompletedTask;
     }
 }
