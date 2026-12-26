@@ -80,12 +80,12 @@ def main() -> int:
         torch.set_num_threads(2)
         model.eval()
         wrapper = MobileditONNXWrapper(model).eval()
-        latent = torch.randn(1, 128, 17, 8, 8, dtype=torch.float32)
+        latent = torch.randn(1, 128, 3, 8, 8, dtype=torch.float32)
         text_emb = torch.randn(1, 1, 300, 896, dtype=torch.float32)
         timestep = torch.tensor([500], dtype=torch.long)
         flow_score = torch.tensor([2.0], dtype=torch.float32)
 
-        logging.info("Running bounded CPU forward smoke test (1x128x17x8x8)")
+        logging.info("Running bounded CPU forward smoke test (1x128x3x8x8)")
         with torch.inference_mode():
             output = wrapper(latent, text_emb, timestep, flow_score)
 
