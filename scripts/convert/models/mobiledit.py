@@ -1412,7 +1412,7 @@ class MobileditONNXWrapper(nn.Module):
     def forward(self, latent, text_emb, timestep, flow_score):
         """
         Args:
-            latent: (B, 128, 17, H, W) latent video tensor
+            latent: (B, 128, 3, H, W) latent video tensor for a 17-frame decoded clip
             text_emb: (B, 1, 300, 896) text embeddings
             timestep: (B,) diffusion timestep
             flow_score: (B,) conditioning score from the pipeline
