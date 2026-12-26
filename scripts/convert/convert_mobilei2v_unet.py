@@ -207,16 +207,19 @@ def export_to_onnx(
     device: torch.device,
     torch_dtype: torch.dtype,
     verbose: bool,
+    export_spatial_size: tuple[int, int] = (23, 40),
 ) -> str:
     """Wrap the model and export to ONNX."""
     wrapper = MobileditONNXWrapper(model).to(device=device, dtype=torch_dtype)
     wrapper.eval()
 
-    # Dummy inputs: batch=1, 17 frames, and the published 720p latent grid
-    # (23x40 at VAE downsample rate 32). The export keeps H/W dynamic.
-    # text_emb is retained for interface compatibility; the current
-    # SanaBlock_cross/SanaBlock_vanila implementation does not consume y.
-    latent = torch.randn(1, 128, 17, 23, 40, device=device, dtype=torch_dtype)
+    # Dummy inputs: batch=1 and 17 latent frames. H/W remain dynamic in ONNX.
+    # The production latent grid is 23x40; small audit exports may use 8x8 to
+    # bound CPU memory while still checking the same dynamic graph and parity.
+    # text_emb is retained for interface compatibility; the current blocks
+    # do not consume y after the caption embedding path.
+    export_height, export_width = export_spatial_size
+    latent = torch.randn(1, 128, 17, export_height, export_width, device=device, dtype=torch_dtype)
     text_emb = torch.randn(1, 1, 300, 896, device=device, dtype=torch_dtype)
     timestep = torch.randint(0, 1000, (1,), device=device, dtype=torch.long)
     flow_score = torch.tensor([2.0], device=device, dtype=torch_dtype)
