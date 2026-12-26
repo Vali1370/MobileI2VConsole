@@ -45,6 +45,38 @@ Those names do not match the upstream iOS component contract. In particular, the
 
 The upstream inference README uses the trained `hybrid_371.pth` checkpoint for the original CUDA pipeline. The separate Core ML exporter does not load that file directly for the Transformer: it expects a Diffusers-format directory containing `config.json` and `diffusion_pytorch_model.safetensors`, and loads it with strict state-dict matching. The Turbo-VAED exporter accepts a Turbo-VAED checkpoint, but the iOS pipeline also needs a separate `VAEEncoder` model that is not emitted by the two-component Core ML exporter. Therefore, a working Android conversion still needs a verified mapping from the released training checkpoint to the deployment architecture, plus an independently implemented/validated VAE encoder. Do not assume the released `.pth` can simply be renamed or loaded as the Core ML exporter's expected weights.
 
+## VAE component sources and conversion boundary
+
+The upstream training configuration identifies the source video VAE as
+`Lightricks/LTX-Video` (`vae_type: video-vae`, 128 latent channels,
+32× spatial downsampling, temporal compression by 8, scale factor 0.41407).
+Its published VAE subfolder contains `config.json` and
+`diffusion_pytorch_model.safetensors` (approximately 1.68 GB). This is the
+teacher VAE used for image encoding; it is not a ready-made Android ONNX model.
+
+The decoder replacement used by MobileI2V is the matching
+`Turbo-VAED-LTX.pth` checkpoint from `hustvl/Turbo-VAED` (approximately
+169 MB). The official MobileI2V Core ML exporter loads this checkpoint through
+its dedicated `TurboVAEDDecoder` implementation with strict state-dict
+validation. It is not interchangeable with the other Turbo-VAED variants and
+must not be renamed to `turbo_vaed.onnx`.
+
+The upstream Core ML exporter produces a decoder package only. The iOS app
+still requires a separate `VAEEncoder` package. For Android, the encoder and
+decoder therefore need their own ONNX/ExecuTorch exports, runtime operator
+checks, numerical reconstruction tests, and source/version/hash manifest.
+Neither component is currently integrated into this Android app.
+
+Sources:
+- MobileI2V inference configuration:
+  `configs/mobilei2v_config/MobileI2V_300M_img512.yaml`
+- Official component exporter:
+  `deployment/coreml/export.py`
+- Official decoder implementation:
+  `deployment/coreml/vae.py`
+- LTX-Video VAE weights: https://huggingface.co/Lightricks/LTX-Video/tree/main/vae
+- Turbo-VAED weights: https://huggingface.co/hustvl/Turbo-VAED/tree/main
+
 ## Android runtime options
 
 - **ONNX Runtime:** a possible Android route only after producing actual ONNX exports and validating their operators, input/output names, shapes, dtypes, and numerical agreement. Start with CPU/XNNPACK; accelerator behavior is device- and model-specific.
