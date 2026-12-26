@@ -94,8 +94,8 @@ def load_checkpoint(
 ) -> None:
     """Load a complete, shape-compatible set of trainable weights.
 
-    Extra checkpoint entries (for example optimizer or guide-image metadata)
-    are ignored. Missing trainable parameters and shape mismatches are fatal.
+    Top-level metadata outside state_dict is ignored. Unknown keys inside
+    state_dict, missing trainable parameters, and shape mismatches are fatal.
     Only deterministic positional-encoding buffers may be regenerated when
     their checkpoint shapes differ from this export configuration.
     """
@@ -118,17 +118,13 @@ def load_checkpoint(
 
     model_state = model.state_dict()
     parameter_names = set(dict(model.named_parameters()).keys())
-    unexpected_tensor_keys = sorted(
-        key for key, value in ckpt_state.items()
-        if key not in model_state and isinstance(value, torch.Tensor)
-    )
-    if unexpected_tensor_keys:
-        preview = ", ".join(unexpected_tensor_keys[:20])
+    unexpected_keys = sorted(set(ckpt_state) - set(model_state))
+    if unexpected_keys:
+        preview = ", ".join(unexpected_keys[:20])
         raise RuntimeError(
-            f"Checkpoint contains {len(unexpected_tensor_keys)} tensor key(s) "
-            f"not represented by this model: {preview}. "
-            "This usually indicates an architecture/configuration mismatch; "
-            "refusing to discard learned weights."
+            f"Checkpoint contains {len(unexpected_keys)} key(s) not represented "
+            f"by this model: {preview}. This usually indicates an architecture/"
+            "configuration mismatch; refusing to discard checkpoint entries."
         )
 
     missing_parameters = sorted(parameter_names - set(ckpt_state))
