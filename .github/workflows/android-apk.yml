@@ -3,7 +3,7 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, fix/block-unverified-model-downloads]
     paths:
       - "src/MobileI2VConsole/**"
       - "MobileI2VConsole.sln"
