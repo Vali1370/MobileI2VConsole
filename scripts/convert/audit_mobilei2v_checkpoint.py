@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Manually audit the official MobileI2V checkpoint against the vendored model.
+
+This performs a strict CPU state-dict load only. It does not export ONNX,
+run inference, or change the Android app's model-download gate.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import platform
+import resource
+import sys
+import traceback
+from datetime import datetime, timezone
+from pathlib import Path
+
+import torch
+from huggingface_hub import hf_hub_download
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from convert_mobilei2v_unet import create_model, load_checkpoint  # noqa: E402
+
+HF_REPO = "hustvl/MobileI2V"
+# Commit that introduced hybrid_371.pth; pinning avoids silently auditing
+# a different file if the model repository's main branch changes.
+HF_REVISION = "290b2d0dfa93c65388b93e3f7591d7328b335e65"
+HF_FILENAME = "hybrid_371.pth"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--report", type=Path, default=Path("checkpoint-audit.json"))
+    args = parser.parse_args()
+    args.report.parent.mkdir(parents=True, exist_ok=True)
+
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    report = {
+        "started_at_utc": datetime.now(timezone.utc).isoformat(),
+        "python": platform.python_version(),
+        "torch": torch.__version__,
+        "platform": platform.platform(),
+        "checkpoint": {
+            "repo": HF_REPO,
+            "revision": HF_REVISION,
+            "filename": HF_FILENAME,
+        },
+        "device": "cpu",
+        "strict_load_passed": False,
+        "onnx_export_attempted": False,
+        "android_inference_attempted": False,
+    }
+
+    try:
+        checkpoint_path = hf_hub_download(
+            repo_id=HF_REPO,
+            filename=HF_FILENAME,
+            revision=HF_REVISION,
+        )
+        report["checkpoint"]["local_size_bytes"] = Path(checkpoint_path).stat().st_size
+        logging.info("Checkpoint downloaded; constructing vendored Mobiledit model")
+        model = create_model(torch.device("cpu"), torch.float32)
+        report["model_parameter_count"] = sum(p.numel() for p in model.parameters())
+        report["model_state_tensor_count"] = len(model.state_dict())
+
+        # Exercise the exact strict loader used by the converter branch.
+        load_checkpoint(model, checkpoint_path, torch.device("cpu"))
+        report["strict_load_passed"] = True
+        report["result"] = (
+            "Checkpoint loaded strictly. This validates state-dict compatibility "
+            "only; it does not validate forward parity, ONNX export, or Android runtime."
+        )
+        logging.info("STRICT CHECKPOINT LOAD PASSED")
+    except Exception as exc:  # preserve a machine-readable failure report
+        report["error_type"] = type(exc).__name__
+        report["error"] = str(exc)
+        report["traceback"] = traceback.format_exc()
+        report["result"] = "Checkpoint compatibility audit failed."
+        logging.exception("STRICT CHECKPOINT LOAD FAILED")
+    finally:
+        report["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
+        report["max_rss_kib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        logging.info("Audit report written to %s", args.report)
+
+    return 0 if report["strict_load_passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
