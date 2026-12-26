@@ -14,7 +14,6 @@ import argparse
 import logging
 import os
 import sys
-import traceback
 from pathlib import Path
 
 import _pickle
@@ -219,7 +218,7 @@ def export_to_onnx(
     # even though the JIT tracer correctly prunes it from the ONNX graph.
     dynamic_axes = {
         'latent': {0: 'batch', 3: 'height', 4: 'width'},
-        'text_emb': {0: 'batch', 1: 'text_tokens'},
+        'text_emb': {0: 'batch', 2: 'text_tokens'},
         'timestep': {0: 'batch'},
         'flow_score': {0: 'batch'},
         'denoised_latent': {0: 'batch', 3: 'height', 4: 'width'},
