@@ -233,15 +233,9 @@ def export_to_onnx(
     input_names = ['latent', 'text_emb', 'timestep', 'flow_score']
     output_names = ['denoised_latent']
 
-    # text_emb is included in dynamic_axes for forward compatibility
-    # even though the JIT tracer correctly prunes it from the ONNX graph.
-    dynamic_axes = {
-        'latent': {0: 'batch', 3: 'height', 4: 'width'},
-        'text_emb': {0: 'batch', 2: 'text_tokens'},
-        'timestep': {0: 'batch'},
-        'flow_score': {0: 'batch'},
-        'denoised_latent': {0: 'batch', 3: 'height', 4: 'width'},
-    }
+    # This model's rotary-position tensors are materialized for the export
+    # shape. Do not declare dynamic axes: a separate graph must be exported
+    # and validated for each supported spatial resolution.
 
     output_dir = str(Path(output_path).parent)
     model_name = Path(output_path).stem
@@ -251,7 +245,7 @@ def export_to_onnx(
         model_name=model_name,
         output_dir=output_dir,
         dummy_inputs=dummy_inputs,
-        dynamic_axes=dynamic_axes,
+        dynamic_axes={},
         input_names=input_names,
         output_names=output_names,
         verbose=verbose,
@@ -259,9 +253,8 @@ def export_to_onnx(
 
     logger.info("ONNX exported to: %s", onnx_path)
 
-    # Numerical parity check on CPU using a smaller spatial size. Temporal
-    # length stays at 17 because it is fixed by the exported graph; H/W are
-    # dynamic. A structural ONNX check alone is not sufficient.
+    # Numerical parity check on CPU at the exact static export shape.
+    # Spatially different resolutions require a separate ONNX export.
     session_options = ort.SessionOptions()
     session_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
     session = ort.InferenceSession(
@@ -271,16 +264,10 @@ def export_to_onnx(
     )
     logger.info("ONNX Runtime verification provider: %s", session.get_providers()[0])
 
-    # Include a second spatial shape to prove H/W are genuinely dynamic.
-    # The 8x8 cases keep the numerical check bounded; 10x12 catches tracing
-    # paths that accidentally freeze dimensions from the export example.
-    verification_cases = ((2026, 8, 8), (2027, 8, 8), (2028, 10, 12))
-    for sample_index, (seed, verify_height, verify_width) in enumerate(
-        verification_cases, start=1
-    ):
+    for sample_index, seed in enumerate((2026, 2027), start=1):
         generator = torch.Generator(device=device).manual_seed(seed)
         latent_verify = torch.randn(
-            1, 128, 3, verify_height, verify_width,
+            1, 128, 3, export_height, export_width,
             generator=generator, device=device, dtype=torch_dtype
         )
         text_emb_verify = torch.randn(
@@ -319,10 +306,9 @@ def export_to_onnx(
                 f"max_abs_error={max_abs:.6g}"
             )
         logger.info(
-            "ONNX/PyTorch parity sample %d passed at %dx%d (max_abs_error=%.6g)",
-            sample_index, verify_height, verify_width, max_abs,
+            "ONNX/PyTorch parity sample %d passed at fixed %dx%d (max_abs_error=%.6g)",
+            sample_index, export_height, export_width, max_abs,
         )
-
 
     return str(onnx_path)
 
