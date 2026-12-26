@@ -90,8 +90,34 @@ The converter branch now:
 - exposes `flow_score` as an explicit input; and
 - requires two numerical ONNX-vs-PyTorch parity checks on CPU to pass.
 
-These are code-level safeguards, not proof that the released checkpoint matches the
-vendored architecture. The actual `hybrid_371.pth` has not yet been loaded or tested
-against this converter, and no ONNX artifact has been approved for Android. Model
-downloads and app generation therefore remain disabled until checkpoint compatibility,
-export parity, and full pipeline tests pass.
+## Checkpoint and ONNX audit results (2026-12-26)
+
+The pinned official `hustvl/MobileI2V` checkpoint
+`hybrid_371.pth` (revision
+`290b2d0dfa93c65388b93e3f7591d7328b335e65`) has now been tested against the
+vendored converter on a GitHub Actions CPU runner:
+
+- Strict state-dict load passed: 196/196 trainable parameters loaded; only the
+  deterministic `pos_embed` buffer was regenerated for its expected shape.
+- Bounded PyTorch forward smoke test passed at latent shape
+  `[1,128,17,8,8]`, with expected output shape and finite values.
+- ONNX export passed, and ONNX structural validation passed.
+- Two ONNX Runtime CPU parity samples passed at 8×8, with maximum absolute
+  error `4.76837e-06` in each sample.
+- Exported ONNX file size was approximately 1.03 GB.
+
+This establishes checkpoint compatibility with this vendored model implementation
+and numerical parity for the tested 8×8 CPU inputs. It does **not** establish
+production 23×40 behavior, full 736×1280 image/video processing, Android operator
+coverage, memory fit, speed, thermal behavior, or on-device inference.
+
+The exporter emitted PyTorch tracer warnings where shape-derived Python values
+are converted to booleans or integers. Because the ONNX graph declares dynamic
+height and width, these warnings must be treated as a real risk until a second
+spatial size is tested through ONNX Runtime. The next audit adds a 10×12 parity
+case specifically to detect spatial dimensions accidentally frozen by tracing.
+
+The audit artifact contains both the JSON report and the 1.03 GB ONNX file.
+Automatic model downloads and the app's generation-ready state remain disabled:
+the VAE encoder/decoder pipeline and Android runtime are not yet implemented or
+validated.
