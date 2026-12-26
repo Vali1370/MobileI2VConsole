@@ -18,7 +18,6 @@ from pathlib import Path
 
 import _pickle
 
-import onnx
 import onnxruntime as ort
 import numpy as np
 import torch
@@ -61,7 +60,7 @@ def download_checkpoint(cache_dir: str) -> str:
 # ---------------------------------------------------------------------------
 
 def create_model(device: torch.device, torch_dtype: torch.dtype) -> torch.nn.Module:
-    """Create the Mobiledit-300M model with flash attention (ONNX-compatible)."""
+    """Create Mobiledit-300M with the published MobileI2V inference settings."""
     logger.info("Creating Mobiledit-300M model using the released inference config ...")
     model = mobiledit_300m_P1_D16(
         attn_type="linear",
@@ -213,13 +212,11 @@ def export_to_onnx(
     wrapper = MobileditONNXWrapper(model).to(device=device, dtype=torch_dtype)
     wrapper.eval()
 
-    # Dummy inputs: batch=1 (mobile app uses fixed batch=1), 17 frames,
-    # 32x32 spatial, 128 latent channels.
-    # text_emb is accepted by the wrapper but unused by the transformer blocks
-    # (SanaBlock_cross forwards accept y as a parameter but ignore it).
-    # Batch=1 avoids OOM on 4 GB GPUs (the attention Q@K^T for batch=2 ×
-    # 17 frames × 1024 tokens × 8 heads requires ~18 GiB).
-    latent = torch.randn(1, 128, 17, 32, 32, device=device, dtype=torch_dtype)
+    # Dummy inputs: batch=1, 17 frames, and the published 720p latent grid
+    # (23x40 at VAE downsample rate 32). The export keeps H/W dynamic.
+    # text_emb is retained for interface compatibility; the current
+    # SanaBlock_cross/SanaBlock_vanila implementation does not consume y.
+    latent = torch.randn(1, 128, 17, 23, 40, device=device, dtype=torch_dtype)
     text_emb = torch.randn(1, 1, 300, 896, device=device, dtype=torch_dtype)
     timestep = torch.randint(0, 1000, (1,), device=device, dtype=torch.long)
     flow_score = torch.tensor([2.0], device=device, dtype=torch_dtype)
