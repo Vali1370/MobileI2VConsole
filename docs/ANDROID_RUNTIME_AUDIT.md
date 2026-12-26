@@ -103,7 +103,7 @@ vendored converter on a GitHub Actions CPU runner:
   deterministic `pos_embed` buffer was regenerated for its expected shape.
 - The initial bounded PyTorch forward smoke test passed at `[1,128,17,8,8]`, but this was later identified as the wrong temporal length for a 17-frame output clip. The corrected audit now uses `[1,128,3,8,8]`.
 - ONNX export passed, and ONNX structural validation passed.
-- Two ONNX Runtime CPU parity samples passed at 8×8 for the earlier 17-latent graph; these results do not validate the corrected 3-latent graph.
+- Two ONNX Runtime CPU parity samples passed at 8×8 for the earlier 17-latent graph; these results do not validate the corrected 3-latent, 23×40 graph.
 - Exported ONNX file size was approximately 1.03 GB.
 
 The completed run establishes that the checkpoint can be strictly loaded by this
@@ -114,13 +114,16 @@ processing, Android operator coverage, memory fit, speed, thermal behavior, or
 on-device inference.
 
 The exporter emitted PyTorch tracer warnings where shape-derived Python values
-are converted to booleans or integers. The corrected audit tests both 8×8 and
-10×12 spatial sizes through ONNX Runtime to detect dimensions accidentally
-frozen by tracing.
+are converted to booleans or integers. A 10×12 parity test exposed that the
+rotary-position tensors are fixed to the export example (the 8×8 graph failed
+when asked to run at 10×12). The converter therefore no longer claims dynamic
+spatial dimensions. The corrected audit exports and tests a static 23×40 graph,
+matching the 720p padded latent grid. Other resolutions will require separate
+exports and independent validation.
 
-The earlier audit artifact contains the JSON report and the 1.03 GB ONNX file for
-the 17-latent test graph; it is not the model package to ship. A new artifact for
-the corrected 3-latent graph is pending CI. Automatic model downloads and the app's
+The earlier audit artifacts contain the JSON report and ONNX files for the
+17-latent and 3-latent/8×8 test graphs; neither is the 3×23×40 production-grid
+artifact. A new fixed 3×23×40 graph is pending CI. Automatic model downloads and the app's
 generation-ready state remain disabled:
 the VAE encoder/decoder pipeline and Android runtime are not yet implemented or
 validated.
