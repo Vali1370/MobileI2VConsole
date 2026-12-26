@@ -1,0 +1,63 @@
+# Android Runtime Audit — MobileI2V
+
+**Status: investigation only. No verified Android model bundle is available in this repository yet.**
+
+This document records the upstream deployment contract checked before attempting an Android conversion. It is intentionally conservative: the app must not label arbitrary local files as ready or ask users to download guessed URLs.
+
+## Findings from the upstream deployment
+
+The upstream `hustvl/MobileI2V` repository documents a Core ML deployment path and an iOS pipeline. Its iOS pipeline loads three components:
+
+1. `Transformer`
+2. `VAEEncoder`
+3. `VAEDecoder`
+
+The Core ML exporter currently exposes only `transformer` and `vae` components; the latter is the Turbo-VAED decoder. The iOS pipeline still requires a separate `VAEEncoder` package. Core ML packages are not Android model files and cannot be loaded by ONNX Runtime.
+
+The documented iOS inference path does not pass a text prompt into the transformer. Its transformer inputs are `hidden_states`, `timestep`, `cond_mask`, and `flow_score`. A prompt field in this Android app must not be presented as an effective generation control unless a compatible text-conditioned model path is implemented and validated.
+
+## Upstream tensor contract to preserve
+
+The current upstream iOS pipeline validates these float32 tensor shapes:
+
+| Component | Input | Output |
+|---|---|---|
+| VAEEncoder | `latents`: [1, 3, 1, 736, 1280] | `sample0`: [1, 128, 1, 23, 40] |
+| Transformer | `hidden_states`: [1, 128, 3, 23, 40]; `timestep`: [1]; `cond_mask`: [1, 2760]; `flow_score`: [1] | `sample`: [1, 128, 3, 23, 40] |
+| VAEDecoder | `latents`: [1, 128, 3, 23, 40] | `sample`: [1, 3, 17, 736, 1280] |
+
+The image is padded/prepared at 1280 × 736, then the decoded frames are cropped to 720 visible rows. The model uses 128 latent channels, not 4.
+
+The distilled pipeline uses exactly two Flow-Euler steps with timesteps [1000, 760] and sigmas [1, 0.76, 0]. The first-frame latent is reinserted after each denoising step. This is a specific distilled scheduler, not a generic diffusion scheduler.
+
+## Mismatch with the current Android prototype
+
+The prototype's old registry names four ONNX files:
+
+- `vae_encoder.onnx`
+- `qwen2_encoder.onnx`
+- `mobilei2v_unet.onnx`
+- `turbo_vaed.onnx`
+
+Those names do not match the upstream iOS component contract. In particular, the on-device transformer path does not have a Qwen text-encoder input, and the model is a hybrid transformer rather than a generic UNet. The current registry and generation settings must therefore not be treated as a verified model interface.
+
+## Android runtime options
+
+- **ONNX Runtime:** a possible Android route only after producing actual ONNX exports and validating their operators, input/output names, shapes, dtypes, and numerical agreement. Start with CPU/XNNPACK; accelerator behavior is device- and model-specific.
+- **ExecuTorch:** an alternative PyTorch export/runtime route with Android AAR integration and XNNPACK, Vulkan, and Qualcomm backends. It would require a separately validated `.pte` export and Android integration; changing the runtime dependency alone does not convert the model.
+- **Qualcomm QNN:** do not assume support on every Snapdragon device. The current ExecuTorch Qualcomm guide's verified examples include SM8450 and SM8550; this does not establish support for Snapdragon 870/SM8250.
+
+Neither route is implemented or validated by this audit.
+
+## Release gate
+
+Do not enable a “models ready” state or claim offline generation until all of the following are true:
+
+1. The three required components (including a compatible VAE encoder) have real Android-compatible artifacts.
+2. Each artifact has a published source, version, byte size, and SHA-256 digest.
+3. Runtime metadata matches the tensor contract above, including float32 data types.
+4. Exported outputs pass numerical comparison against the upstream PyTorch reference on representative inputs.
+5. The Android runtime loads and executes all components without silently falling back to an unsupported provider.
+6. An on-device test completes an image-to-video generation and records peak memory, runtime, output dimensions, and thermal behavior on the target device.
+
+Until then, keep automatic downloads disabled and report that the Android model package is not yet available.
