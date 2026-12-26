@@ -38,8 +38,18 @@ public partial class HomeViewModel : ObservableObject
     public ObservableCollection<PromptTemplate> PromptTemplates { get; } = new();
 
     public bool IsDownloadNeeded => !IsModelDownloaded;
+    public bool CanDownloadModels => IsDownloadNeeded && !IsDownloading;
 
-    partial void OnIsModelDownloadedChanged(bool value) => OnPropertyChanged(nameof(IsDownloadNeeded));
+    partial void OnIsModelDownloadedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsDownloadNeeded));
+        OnPropertyChanged(nameof(CanDownloadModels));
+    }
+
+    partial void OnIsDownloadingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanDownloadModels));
+    }
 
     public HomeViewModel(IMediaPickerService mediaPicker, IFileService fileService, IModelManager modelManager)
     {
