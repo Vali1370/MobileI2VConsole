@@ -45,7 +45,7 @@ Those names do not match the upstream iOS component contract. In particular, the
 
 - **ONNX Runtime:** a possible Android route only after producing actual ONNX exports and validating their operators, input/output names, shapes, dtypes, and numerical agreement. Start with CPU/XNNPACK; accelerator behavior is device- and model-specific.
 - **ExecuTorch:** an alternative PyTorch export/runtime route with Android AAR integration and XNNPACK, Vulkan, and Qualcomm backends. It would require a separately validated `.pte` export and Android integration; changing the runtime dependency alone does not convert the model.
-- **Qualcomm QNN:** do not assume support on every Snapdragon device. The current ExecuTorch Qualcomm guide's verified examples include SM8450 and SM8550; this does not establish support for Snapdragon 870/SM8250.
+- **Qualcomm QNN:** do not assume support on every Snapdragon device. The current ExecuTorch Qualcomm chipset enum does not list SM8250, and the guide's verified Android examples are SM8450 and SM8550. Therefore QNN is not a supported target for the Poco F4's Snapdragon 870 in the current documented configuration; do not plan around QNN acceleration.
 
 Neither route is implemented or validated by this audit.
 
