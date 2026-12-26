@@ -80,12 +80,12 @@ def main() -> int:
         torch.set_num_threads(2)
         model.eval()
         wrapper = MobileditONNXWrapper(model).eval()
-        latent = torch.randn(1, 128, 3, 8, 8, dtype=torch.float32)
+        latent = torch.randn(1, 128, 3, 23, 40, dtype=torch.float32)
         text_emb = torch.randn(1, 1, 300, 896, dtype=torch.float32)
         timestep = torch.tensor([500], dtype=torch.long)
         flow_score = torch.tensor([2.0], dtype=torch.float32)
 
-        logging.info("Running bounded CPU forward smoke test (1x128x3x8x8)")
+        logging.info("Running bounded CPU forward smoke test (1x128x3x23x40)")
         with torch.inference_mode():
             output = wrapper(latent, text_emb, timestep, flow_score)
 
@@ -101,9 +101,9 @@ def main() -> int:
         report["forward_smoke_passed"] = True
         logging.info("CHECKPOINT LOAD AND FORWARD SMOKE TEST PASSED")
 
-        # Export a bounded 8x8 dummy graph. H/W are dynamic, and the converter
-        # performs two independent ONNX Runtime vs PyTorch parity samples.
-        # This checks ONNX conversion, not production-resolution performance.
+        # Export the fixed 720p latent grid (3x23x40) and validate two
+        # independent ONNX Runtime vs PyTorch parity samples. The graph is
+        # resolution-specific because its rotary-position tensors are static.
         report["onnx_export_attempted"] = True
         onnx_path = Path("mobilei2v_unet.onnx")
         export_to_onnx(
@@ -112,16 +112,15 @@ def main() -> int:
             torch.device("cpu"),
             torch.float32,
             False,
-            export_spatial_size=(8, 8),
+            export_spatial_size=(23, 40),
         )
         report["onnx_export_passed"] = True
         report["onnx_file_size_bytes"] = onnx_path.stat().st_size
         report["onnx_file"] = str(onnx_path)
         report["result"] = (
-            "Official checkpoint loaded strictly, passed a bounded CPU forward smoke "
-            "test, and exported an ONNX graph with both ONNX Runtime parity samples "
-            "passing. Production-resolution performance and Android runtime remain "
-            "untested."
+            "Official checkpoint loaded strictly, passed a CPU forward smoke test at "
+            "the 3x23x40 latent grid, and exported a fixed-resolution ONNX graph with "
+            "both ONNX Runtime parity samples passing. Android runtime remains untested."
         )
         logging.info("CHECKPOINT, FORWARD, ONNX EXPORT AND PARITY ALL PASSED")
     except Exception as exc:  # preserve a machine-readable failure report
