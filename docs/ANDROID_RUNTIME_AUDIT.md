@@ -135,7 +135,7 @@ vendored converter on a GitHub Actions CPU runner:
   deterministic `pos_embed` buffer was regenerated for its expected shape.
 - The initial bounded PyTorch forward smoke test passed at `[1,128,17,8,8]`, but this was later identified as the wrong temporal length for a 17-frame output clip. The corrected audit now uses `[1,128,3,8,8]`.
 - ONNX export passed, and ONNX structural validation passed.
-- Two ONNX Runtime CPU parity samples passed at 8×8 for the earlier 17-latent graph; these results do not validate the corrected 3-latent, 23×40 graph.
+- After switching to the correct 3-latent contract and static-shape export, two ONNX Runtime CPU parity samples passed at 8×8 (max absolute errors 5.24521e-06 and 4.76837e-06). This validates the 3-latent small-grid graph, not the 23×40 target.
 - Exported ONNX file size was approximately 1.03 GB.
 
 The completed run establishes that the checkpoint can be strictly loaded by this
@@ -157,8 +157,9 @@ inconsistent token counts. The corrected audit exports and tests a static
 require separate exports and independent validation.
 
 The earlier audit artifacts contain the JSON report and ONNX files for the
-17-latent and 3-latent/8×8 test graphs; neither is the 3×23×40 production-grid
-artifact. A new fixed 3×23×40 graph with the corrected RoPE aspect-ratio handling is pending CI. Automatic model downloads and the app's
+17-latent and 3-latent/8×8 test graphs; neither is the 3×23×40 target graph.
+A new fixed 3×23×40 graph with the corrected RoPE aspect-ratio handling is
+pending CI. Automatic model downloads and the app's
 generation-ready state remain disabled:
 the VAE encoder/decoder pipeline and Android runtime are not yet implemented or
 validated.
