@@ -41,6 +41,10 @@ The prototype's old registry names four ONNX files:
 
 Those names do not match the upstream iOS component contract. In particular, the on-device transformer path does not have a Qwen text-encoder input, and the model is a hybrid transformer rather than a generic UNet. The current registry and generation settings must therefore not be treated as a verified model interface.
 
+## Checkpoint-format gap
+
+The upstream inference README uses the trained `hybrid_371.pth` checkpoint for the original CUDA pipeline. The separate Core ML exporter does not load that file directly for the Transformer: it expects a Diffusers-format directory containing `config.json` and `diffusion_pytorch_model.safetensors`, and loads it with strict state-dict matching. The Turbo-VAED exporter accepts a Turbo-VAED checkpoint, but the iOS pipeline also needs a separate `VAEEncoder` model that is not emitted by the two-component Core ML exporter. Therefore, a working Android conversion still needs a verified mapping from the released training checkpoint to the deployment architecture, plus an independently implemented/validated VAE encoder. Do not assume the released `.pth` can simply be renamed or loaded as the Core ML exporter's expected weights.
+
 ## Android runtime options
 
 - **ONNX Runtime:** a possible Android route only after producing actual ONNX exports and validating their operators, input/output names, shapes, dtypes, and numerical agreement. Start with CPU/XNNPACK; accelerator behavior is device- and model-specific.
