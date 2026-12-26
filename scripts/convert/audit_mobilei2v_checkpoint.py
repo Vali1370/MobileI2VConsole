@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Manually audit the official MobileI2V checkpoint against the vendored model.
+
+This performs a strict CPU state-dict load and a small forward smoke test.
+It does not export ONNX or change the Android app's model-download gate.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import platform
+import resource
+import sys
+import traceback
+from datetime import datetime, timezone
+from pathlib import Path
+
+import torch
+from huggingface_hub import hf_hub_download
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from convert_mobilei2v_unet import create_model, export_to_onnx, load_checkpoint  # noqa: E402
+from mobiledit import MobileditONNXWrapper  # noqa: E402
+
+HF_REPO = "hustvl/MobileI2V"
+# Commit that introduced hybrid_371.pth; pinning avoids silently auditing
+# a different file if the model repository's main branch changes.
+HF_REVISION = "290b2d0dfa93c65388b93e3f7591d7328b335e65"
+HF_FILENAME = "hybrid_371.pth"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--report", type=Path, default=Path("checkpoint-audit.json"))
+    args = parser.parse_args()
+    args.report.parent.mkdir(parents=True, exist_ok=True)
+
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    report = {
+        "started_at_utc": datetime.now(timezone.utc).isoformat(),
+        "python": platform.python_version(),
+        "torch": torch.__version__,
+        "platform": platform.platform(),
+        "checkpoint": {
+            "repo": HF_REPO,
+            "revision": HF_REVISION,
+            "filename": HF_FILENAME,
+        },
+        "device": "cpu",
+        "strict_load_passed": False,
+        "forward_smoke_passed": False,
+        "onnx_export_attempted": False,
+        "onnx_export_passed": False,
+        "android_inference_attempted": False,
+    }
+
+    try:
+        checkpoint_path = hf_hub_download(
+            repo_id=HF_REPO,
+            filename=HF_FILENAME,
+            revision=HF_REVISION,
+        )
+        report["checkpoint"]["local_size_bytes"] = Path(checkpoint_path).stat().st_size
+        logging.info("Checkpoint downloaded; constructing vendored Mobiledit model")
+        model = create_model(torch.device("cpu"), torch.float32)
+        report["model_parameter_count"] = sum(p.numel() for p in model.parameters())
+        report["model_state_tensor_count"] = len(model.state_dict())
+
+        # Exercise the exact strict loader used by the converter branch.
+        load_checkpoint(model, checkpoint_path, torch.device("cpu"))
+        report["strict_load_passed"] = True
+        logging.info("STRICT CHECKPOINT LOAD PASSED")
+
+        # Run a bounded real CPU forward pass with the official weights. The
+        # 8x8 latent grid is smaller than production (23x40), but exercises all
+        # transformer blocks, first-frame conditioning, timestep and flow score.
+        torch.set_num_threads(2)
+        model.eval()
+        wrapper = MobileditONNXWrapper(model).eval()
+        latent = torch.randn(1, 128, 17, 8, 8, dtype=torch.float32)
+        text_emb = torch.randn(1, 1, 300, 896, dtype=torch.float32)
+        timestep = torch.tensor([500], dtype=torch.long)
+        flow_score = torch.tensor([2.0], dtype=torch.float32)
+
+        logging.info("Running bounded CPU forward smoke test (1x128x17x8x8)")
+        with torch.inference_mode():
+            output = wrapper(latent, text_emb, timestep, flow_score)
+
+        expected_shape = list(latent.shape)
+        report["forward_output_shape"] = list(output.shape)
+        report["forward_output_dtype"] = str(output.dtype)
+        if list(output.shape) != expected_shape:
+            raise RuntimeError(
+                f"Forward output shape {list(output.shape)} != expected {expected_shape}"
+            )
+        if not torch.isfinite(output).all():
+            raise RuntimeError("Forward output contains NaN or Inf values")
+        report["forward_smoke_passed"] = True
+        logging.info("CHECKPOINT LOAD AND FORWARD SMOKE TEST PASSED")
+
+        # Export a bounded 8x8 dummy graph. H/W are dynamic, and the converter
+        # performs two independent ONNX Runtime vs PyTorch parity samples.
+        # This checks ONNX conversion, not production-resolution performance.
+        report["onnx_export_attempted"] = True
+        onnx_path = Path("mobilei2v_unet.onnx")
+        export_to_onnx(
+            model,
+            str(onnx_path),
+            torch.device("cpu"),
+            torch.float32,
+            False,
+            export_spatial_size=(8, 8),
+        )
+        report["onnx_export_passed"] = True
+        report["onnx_file_size_bytes"] = onnx_path.stat().st_size
+        report["onnx_file"] = str(onnx_path)
+        report["result"] = (
+            "Official checkpoint loaded strictly, passed a bounded CPU forward smoke "
+            "test, and exported an ONNX graph with both ONNX Runtime parity samples "
+            "passing. Production-resolution performance and Android runtime remain "
+            "untested."
+        )
+        logging.info("CHECKPOINT, FORWARD, ONNX EXPORT AND PARITY ALL PASSED")
+    except Exception as exc:  # preserve a machine-readable failure report
+        report["error_type"] = type(exc).__name__
+        report["error"] = str(exc)
+        report["traceback"] = traceback.format_exc()
+        report["result"] = "Checkpoint compatibility audit failed."
+        logging.exception("STRICT CHECKPOINT LOAD FAILED")
+    finally:
+        report["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
+        report["max_rss_kib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        logging.info("Audit report written to %s", args.report)
+
+    return 0 if report["strict_load_passed"] and report["forward_smoke_passed"] and report["onnx_export_passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
