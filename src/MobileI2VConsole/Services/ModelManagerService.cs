@@ -20,15 +20,17 @@ public class ModelManagerService : IModelManager, IDisposable
     private Dictionary<string, ModelManifestEntry>? _manifest;
 
     // Model registry
+    // These are runtime filenames only. No public, verified Android ONNX bundle
+    // is currently published by the upstream model authors.
     private static readonly ModelInfo[] Models = new[]
     {
-        new ModelInfo("vae_encoder.onnx", "https://huggingface.co/hustvl/MobileI2V/resolve/main/vae_encoder.onnx", 1),
-        new ModelInfo("qwen2_encoder.onnx", "https://huggingface.co/hustvl/MobileI2V/resolve/main/qwen2_encoder.onnx", 2),
-        new ModelInfo("mobilei2v_unet.onnx", "https://huggingface.co/hustvl/MobileI2V/resolve/main/mobilei2v_unet.onnx", 3),
-        new ModelInfo("turbo_vaed.onnx", "https://huggingface.co/hustvl/Turbo-VAED/resolve/main/turbo_vaed.onnx", 4),
+        new ModelInfo("vae_encoder.onnx", 1),
+        new ModelInfo("qwen2_encoder.onnx", 2),
+        new ModelInfo("mobilei2v_unet.onnx", 3),
+        new ModelInfo("turbo_vaed.onnx", 4),
     };
 
-    private record ModelInfo(string Name, string Url, int Order);
+    private record ModelInfo(string Name, int Order);
     private record ModelManifestEntry(string FileName, long Size, string Sha256);
 
     public ModelManagerService(IFileService fileService)
@@ -53,98 +55,45 @@ public class ModelManagerService : IModelManager, IDisposable
     {
         await _fileService.InitializeAsync();
         var modelsDir = _fileService.GetModelsDirectory();
+        var missingModels = new List<string>();
 
-        // First download manifest
-        await DownloadManifestAsync(modelsDir, ct);
-
+        // Only accept models already installed locally or bundled inside the APK.
+        // Do not fetch guessed Hugging Face URLs: the upstream repositories publish
+        // PyTorch checkpoints, not these four Android ONNX files.
         foreach (var model in Models.OrderBy(m => m.Order))
         {
             ct.ThrowIfCancellationRequested();
             var targetPath = Path.Combine(modelsDir, model.Name);
 
-            if (File.Exists(targetPath))
+            if (!File.Exists(targetPath))
             {
-                var status = _status[model.Name] with { IsDownloaded = true, DownloadProgress = 1.0 };
-                _status[model.Name] = status;
-                progress?.Report(status);
-                continue;
-            }
-
-            // If not already downloaded, try extracting from app package (Resources/Raw)
-            if (await TryCopyFromAppPackageAsync(model.Name, targetPath, ct).ConfigureAwait(false))
-            {
-                var appStatus = _status[model.Name] with { IsDownloaded = true, DownloadProgress = 1.0 };
-                _status[model.Name] = appStatus;
-                progress?.Report(appStatus);
-                continue;
-            }
-
-            // Download with progress and retry
-            var tempPath = targetPath + ".tmp";
-            const int maxRetries = 3;
-            var attempt = 0;
-            var success = false;
-
-            while (!success && attempt < maxRetries)
-            {
-                attempt++;
-                try
+                var copied = await TryCopyFromAppPackageAsync(model.Name, targetPath, ct)
+                    .ConfigureAwait(false);
+                if (!copied)
                 {
-                    using var response = await _httpClient.GetAsync(model.Url, HttpCompletionOption.ResponseHeadersRead, ct);
-                    response.EnsureSuccessStatusCode();
-                    var total = response.Content.Headers.ContentLength ?? -1;
-                    using var stream = await response.Content.ReadAsStreamAsync(ct);
-                    using var fileStream = File.Create(tempPath);
-
-                    var buffer = new byte[81920];
-                    long bytesRead = 0;
-                    int read;
-                    while ((read = await stream.ReadAsync(buffer, ct)) > 0)
-                    {
-                        await fileStream.WriteAsync(buffer.AsMemory(0, read), ct);
-                        bytesRead += read;
-                        if (total > 0)
-                        {
-                            var pct = (double)bytesRead / total;
-                            var status = _status[model.Name] with { DownloadProgress = pct };
-                            _status[model.Name] = status;
-                            progress?.Report(status);
-                        }
-                    }
-
-                    // Verify SHA256
-                    if (_manifest?.TryGetValue(model.Name, out var entry) == true && !string.IsNullOrEmpty(entry.Sha256))
-                    {
-                        var hash = await ComputeSha256Async(tempPath);
-                        if (!string.Equals(hash, entry.Sha256, StringComparison.OrdinalIgnoreCase))
-                        {
-                            File.Delete(tempPath);
-                            throw new InvalidDataException($"SHA256 mismatch for {model.Name}");
-                        }
-                    }
-
-                    File.Move(tempPath, targetPath, overwrite: true);
-
-                    var doneStatus = _status[model.Name] with { IsDownloaded = true, DownloadProgress = 1.0 };
-                    _status[model.Name] = doneStatus;
-                    progress?.Report(doneStatus);
-                    success = true;
-                }
-                catch (OperationCanceledException)
-                {
-                    if (File.Exists(tempPath)) File.Delete(tempPath);
-                    throw;
-                }
-                catch
-                {
-                    if (File.Exists(tempPath)) File.Delete(tempPath);
-                    if (attempt >= maxRetries)
-                        throw;
-                    // Brief delay before retry
-                    await Task.Delay(1000 * attempt, ct);
+                    missingModels.Add(model.Name);
+                    continue;
                 }
             }
+
+            var status = _status[model.Name] with
+            {
+                IsDownloaded = true,
+                DownloadProgress = 1.0
+            };
+            _status[model.Name] = status;
+            progress?.Report(status);
         }
+
+        if (missingModels.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "No verified Android ONNX model bundle is available yet. " +
+                "The upstream repositories provide PyTorch checkpoints, not the ONNX files this app requires. " +
+                "To prevent broken downloads and wasted mobile data, automatic model downloading is disabled. " +
+                "Missing files: " + string.Join(", ", missingModels));
+        }
+
         return true;
     }
 
