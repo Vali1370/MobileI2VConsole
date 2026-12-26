@@ -106,17 +106,21 @@ vendored converter on a GitHub Actions CPU runner:
 - Two ONNX Runtime CPU parity samples passed at 8×8 for the earlier 17-latent graph; these results do not validate the corrected 3-latent graph.
 - Exported ONNX file size was approximately 1.03 GB.
 
-This establishes checkpoint compatibility with this vendored model implementation
-and numerical parity for the tested 8×8 CPU inputs. It does **not** establish
-production 23×40 behavior, full 736×1280 image/video processing, Android operator
-coverage, memory fit, speed, thermal behavior, or on-device inference.
+The completed run establishes that the checkpoint can be strictly loaded by this
+vendored model and that an ONNX graph can be exported and compared numerically at
+the earlier 17-latent shape. It does **not** yet establish parity for the correct
+3-latent inference contract, production 23×40 behavior, full 736×1280 image/video
+processing, Android operator coverage, memory fit, speed, thermal behavior, or
+on-device inference.
 
 The exporter emitted PyTorch tracer warnings where shape-derived Python values
 are converted to booleans or integers. The corrected audit tests both 8×8 and
 10×12 spatial sizes through ONNX Runtime to detect dimensions accidentally
 frozen by tracing.
 
-The audit artifact contains both the JSON report and the 1.03 GB ONNX file.
-Automatic model downloads and the app's generation-ready state remain disabled:
+The earlier audit artifact contains the JSON report and the 1.03 GB ONNX file for
+the 17-latent test graph; it is not the model package to ship. A new artifact for
+the corrected 3-latent graph is pending CI. Automatic model downloads and the app's
+generation-ready state remain disabled:
 the VAE encoder/decoder pipeline and Android runtime are not yet implemented or
 validated.
