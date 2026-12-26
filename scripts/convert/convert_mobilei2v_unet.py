@@ -271,10 +271,17 @@ def export_to_onnx(
     )
     logger.info("ONNX Runtime verification provider: %s", session.get_providers()[0])
 
-    for sample_index, seed in enumerate((2026, 2027), start=1):
+    # Include a second spatial shape to prove H/W are genuinely dynamic.
+    # The 8x8 cases keep the numerical check bounded; 10x12 catches tracing
+    # paths that accidentally freeze dimensions from the export example.
+    verification_cases = ((2026, 8, 8), (2027, 8, 8), (2028, 10, 12))
+    for sample_index, (seed, verify_height, verify_width) in enumerate(
+        verification_cases, start=1
+    ):
         generator = torch.Generator(device=device).manual_seed(seed)
         latent_verify = torch.randn(
-            1, 128, 17, 8, 8, generator=generator, device=device, dtype=torch_dtype
+            1, 128, 17, verify_height, verify_width,
+            generator=generator, device=device, dtype=torch_dtype
         )
         text_emb_verify = torch.randn(
             1, 1, 300, 896, generator=generator, device=device, dtype=torch_dtype
@@ -312,8 +319,8 @@ def export_to_onnx(
                 f"max_abs_error={max_abs:.6g}"
             )
         logger.info(
-            "ONNX/PyTorch parity sample %d passed (max_abs_error=%.6g)",
-            sample_index, max_abs,
+            "ONNX/PyTorch parity sample %d passed at %dx%d (max_abs_error=%.6g)",
+            sample_index, verify_height, verify_width, max_abs,
         )
 
 
