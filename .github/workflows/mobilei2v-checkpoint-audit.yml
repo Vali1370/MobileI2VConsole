@@ -1,6 +1,14 @@
 name: MobileI2V Checkpoint Compatibility Audit
 
 on:
+  push:
+    branches:
+      - fix/strict-mobilei2v-checkpoint-validation
+    paths:
+      - scripts/convert/audit_mobilei2v_checkpoint.py
+      - scripts/convert/convert_mobilei2v_unet.py
+      - scripts/convert/models/mobiledit.py
+      - .github/workflows/mobilei2v-checkpoint-audit.yml
   workflow_dispatch:
 
 permissions:
