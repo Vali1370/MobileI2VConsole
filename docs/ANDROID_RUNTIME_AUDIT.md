@@ -28,7 +28,7 @@ The current upstream iOS pipeline validates these float32 tensor shapes:
 
 The image is padded/prepared at 1280 × 736, then the decoded frames are cropped to 720 visible rows. The model uses 128 latent channels, not 4.
 
-The distilled pipeline uses exactly two Flow-Euler steps with timesteps [1000, 760] and sigmas [1, 0.76, 0]. The first-frame latent is reinserted after each denoising step. This is a specific distilled scheduler, not a generic diffusion scheduler.
+The upstream training/inference pipeline uses a 17-frame output clip with only 3 temporal VAE latents: `num_frames // 8 + 1`. The reference image is encoded to one latent frame and inserted into the first temporal slot. The original inference script uses FlowEuler; the separate iOS distilled pipeline uses its own reduced-step schedule. Do not conflate the 17 RGB output frames with 17 transformer latent frames.
 
 ## Mismatch with the current Android prototype
 
@@ -92,6 +92,8 @@ The converter branch now:
 
 ## Checkpoint and ONNX audit results (2026-12-26)
 
+**Important correction:** the first successful audit exported and compared a 17-latent-frame graph. The official inference script constructs `z` with `num_frames // 8 + 1`, so a 17-frame output uses 3 temporal latents. The 17-latent export was therefore not the correct end-to-end temporal contract. The converter and audit have now been changed to use 3 temporal latents, and a fresh CI audit is required before treating ONNX parity as validated for the official pipeline.
+
 The pinned official `hustvl/MobileI2V` checkpoint
 `hybrid_371.pth` (revision
 `290b2d0dfa93c65388b93e3f7591d7328b335e65`) has now been tested against the
@@ -99,11 +101,9 @@ vendored converter on a GitHub Actions CPU runner:
 
 - Strict state-dict load passed: 196/196 trainable parameters loaded; only the
   deterministic `pos_embed` buffer was regenerated for its expected shape.
-- Bounded PyTorch forward smoke test passed at latent shape
-  `[1,128,17,8,8]`, with expected output shape and finite values.
+- The initial bounded PyTorch forward smoke test passed at `[1,128,17,8,8]`, but this was later identified as the wrong temporal length for a 17-frame output clip. The corrected audit now uses `[1,128,3,8,8]`.
 - ONNX export passed, and ONNX structural validation passed.
-- Two ONNX Runtime CPU parity samples passed at 8×8, with maximum absolute
-  error `4.76837e-06` in each sample.
+- Two ONNX Runtime CPU parity samples passed at 8×8 for the earlier 17-latent graph; these results do not validate the corrected 3-latent graph.
 - Exported ONNX file size was approximately 1.03 GB.
 
 This establishes checkpoint compatibility with this vendored model implementation
@@ -112,10 +112,9 @@ production 23×40 behavior, full 736×1280 image/video processing, Android opera
 coverage, memory fit, speed, thermal behavior, or on-device inference.
 
 The exporter emitted PyTorch tracer warnings where shape-derived Python values
-are converted to booleans or integers. Because the ONNX graph declares dynamic
-height and width, these warnings must be treated as a real risk until a second
-spatial size is tested through ONNX Runtime. The next audit adds a 10×12 parity
-case specifically to detect spatial dimensions accidentally frozen by tracing.
+are converted to booleans or integers. The corrected audit tests both 8×8 and
+10×12 spatial sizes through ONNX Runtime to detect dimensions accidentally
+frozen by tracing.
 
 The audit artifact contains both the JSON report and the 1.03 GB ONNX file.
 Automatic model downloads and the app's generation-ready state remain disabled:
