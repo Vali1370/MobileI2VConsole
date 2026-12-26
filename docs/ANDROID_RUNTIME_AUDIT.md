@@ -146,16 +146,19 @@ processing, Android operator coverage, memory fit, speed, thermal behavior, or
 on-device inference.
 
 The exporter emitted PyTorch tracer warnings where shape-derived Python values
-are converted to booleans or integers. A 10×12 parity test exposed that the
-rotary-position tensors are fixed to the export example (the 8×8 graph failed
-when asked to run at 10×12). The converter therefore no longer claims dynamic
-spatial dimensions. The corrected audit exports and tests a static 23×40 graph,
-matching the 720p padded latent grid. Other resolutions will require separate
-exports and independent validation.
+are converted to booleans or integers. A 10×12 parity test exposed that rotary
+position tensors are fixed to the export example, so dynamic spatial dimensions
+are not claimed. A second issue appeared on the real 23×40 aspect ratio: the
+vendored RoPE helper inferred a near-square grid from the token count (930
+positions) instead of using the actual 23×40 grid (920 positions). The helper
+now uses the exact H/W already supplied by the model forward path and rejects
+inconsistent token counts. The corrected audit exports and tests a static
+3×23×40 graph, matching the 720p padded latent grid. Other resolutions will
+require separate exports and independent validation.
 
 The earlier audit artifacts contain the JSON report and ONNX files for the
 17-latent and 3-latent/8×8 test graphs; neither is the 3×23×40 production-grid
-artifact. A new fixed 3×23×40 graph is pending CI. Automatic model downloads and the app's
+artifact. A new fixed 3×23×40 graph with the corrected RoPE aspect-ratio handling is pending CI. Automatic model downloads and the app's
 generation-ready state remain disabled:
 the VAE encoder/decoder pipeline and Android runtime are not yet implemented or
 validated.
