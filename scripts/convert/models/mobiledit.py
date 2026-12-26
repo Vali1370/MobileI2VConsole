@@ -1228,7 +1228,7 @@ class Mobiledit(nn.Module):
             timestep: (B, N) or (B,) timestep values
             guide_image: (B, C, 1, H, W) first frame (guide) image
             y: (B, 1, L, C) text embeddings
-            cond_mask: (B,) conditioning mask
+            cond_mask: (B,) or (B, T*H*W) conditioning mask
             flow_score: (B,) flow score values
             mask: optional attention mask
             data_info: optional dict with extra info
