@@ -22,13 +22,12 @@ import onnx
 import onnxruntime as ort
 import numpy as np
 import torch
-import torch.nn.functional as F
 from huggingface_hub import hf_hub_download
 
 # Add models/ to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'models'))
 
-from mobiledit import MobileditONNXWrapper, Attention, mobiledit_300m_P1_D16
+from mobiledit import MobileditONNXWrapper, mobiledit_300m_P1_D16
 from common.model_utils import (
     MODEL_CACHE_DIR,
     enable_cuda_optimizations,
@@ -251,48 +250,16 @@ def export_to_onnx(
     output_dir = str(Path(output_path).parent)
     model_name = Path(output_path).stem
 
-    # Monkey-patch vanilla Attention forward to use memory-efficient
-    # scaled_dot_product_attention during ONNX export tracing.  This avoids
-    # OOM from materializing the full NxN attention matrix on 4 GB GPUs.
-    # Restored immediately after export.
-    _orig_attn_forward = Attention.forward
-
-    def _memory_efficient_attn_forward(self, x, HW=None, T=None):
-        B, N, C = x.shape
-        qkv = self.qkv(x).reshape(B, N, 3, C)
-        q, k, v = qkv.unbind(2)
-        q = self.q_norm(q)
-        k = self.k_norm(k)
-        q = q.reshape(B, N, self.num_heads, self.head_dim).permute(0, 2, 1, 3)
-        k = k.reshape(B, N, self.num_heads, self.head_dim).permute(0, 2, 1, 3)
-        v = v.reshape(B, N, self.num_heads, self.head_dim).permute(0, 2, 1, 3)
-        if T is None:
-            T = 3
-        pos_thw = self._compute_rope_positions(q, T)
-        q = self.rope(q, pos_thw)
-        k = self.rope(k, pos_thw)
-        # Memory-efficient path — no O(N²) materialization
-        x = F.scaled_dot_product_attention(q, k, v, dropout_p=0.0, is_causal=False)
-        x = x.transpose(1, 2).reshape(B, N, C)
-        x = self.proj(x)
-        x = self.proj_drop(x)
-        return x
-
-    Attention.forward = _memory_efficient_attn_forward
-
-    try:
-        onnx_path = export_onnx(
-            model=wrapper,
-            model_name=model_name,
-            output_dir=output_dir,
-            dummy_inputs=dummy_inputs,
-            dynamic_axes=dynamic_axes,
-            input_names=input_names,
-            output_names=output_names,
-            verbose=verbose,
-        )
-    finally:
-        Attention.forward = _orig_attn_forward
+    onnx_path = export_onnx(
+        model=wrapper,
+        model_name=model_name,
+        output_dir=output_dir,
+        dummy_inputs=dummy_inputs,
+        dynamic_axes=dynamic_axes,
+        input_names=input_names,
+        output_names=output_names,
+        verbose=verbose,
+    )
 
     logger.info("ONNX exported to: %s", onnx_path)
 
