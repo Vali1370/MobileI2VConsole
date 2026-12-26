@@ -63,8 +63,19 @@ def download_checkpoint(cache_dir: str) -> str:
 
 def create_model(device: torch.device, torch_dtype: torch.dtype) -> torch.nn.Module:
     """Create the Mobiledit-300M model with flash attention (ONNX-compatible)."""
-    logger.info("Creating Mobiledit-300M model (attn_type='flash') ...")
-    model = mobiledit_300m_P1_D16(attn_type='flash')
+    logger.info("Creating Mobiledit-300M model using the released inference config ...")
+    model = mobiledit_300m_P1_D16(
+        attn_type="linear",
+        ffn_type="glumbconv",
+        mlp_ratio=2.5,
+        qk_norm=True,
+        use_pe=False,
+        y_norm=True,
+        y_norm_scale_factor=0.01,
+        linear_head_dim=32,
+        mlp_acts=("silu", "silu", None),
+        class_dropout_prob=0.1,
+    )
     model = model.to(device=device, dtype=torch_dtype)
     logger.info(
         "Model created (%.2fM params)",
@@ -108,6 +119,19 @@ def load_checkpoint(
 
     model_state = model.state_dict()
     parameter_names = set(dict(model.named_parameters()).keys())
+    unexpected_tensor_keys = sorted(
+        key for key, value in ckpt_state.items()
+        if key not in model_state and isinstance(value, torch.Tensor)
+    )
+    if unexpected_tensor_keys:
+        preview = ", ".join(unexpected_tensor_keys[:20])
+        raise RuntimeError(
+            f"Checkpoint contains {len(unexpected_tensor_keys)} tensor key(s) "
+            f"not represented by this model: {preview}. "
+            "This usually indicates an architecture/configuration mismatch; "
+            "refusing to discard learned weights."
+        )
+
     missing_parameters = sorted(parameter_names - set(ckpt_state))
     if missing_parameters:
         preview = ", ".join(missing_parameters[:20])
