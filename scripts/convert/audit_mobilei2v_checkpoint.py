@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Manually audit the official MobileI2V checkpoint against the vendored model.
+"""Audit the official MobileI2V checkpoint, CPU forward pass, and ONNX export.
 
-This performs a strict CPU state-dict load and a small forward smoke test.
-It does not export ONNX or change the Android app's model-download gate.
+This is a bounded CI compatibility audit, not an Android runtime test.
+It does not change the Android app's model-download gate.
 """
 from __future__ import annotations
 
