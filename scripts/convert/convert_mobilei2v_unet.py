@@ -213,13 +213,13 @@ def export_to_onnx(
     wrapper = MobileditONNXWrapper(model).to(device=device, dtype=torch_dtype)
     wrapper.eval()
 
-    # Dummy inputs: batch=1 and 17 latent frames. H/W remain dynamic in ONNX.
+    # A 17-frame output video is compressed to 3 temporal latents by the VAE. H/W remain dynamic in ONNX.
     # The production latent grid is 23x40; small audit exports may use 8x8 to
     # bound CPU memory while still checking the same dynamic graph and parity.
     # text_emb is retained for interface compatibility; the current blocks
     # do not consume y after the caption embedding path.
     export_height, export_width = export_spatial_size
-    latent = torch.randn(1, 128, 17, export_height, export_width, device=device, dtype=torch_dtype)
+    latent = torch.randn(1, 128, 3, export_height, export_width, device=device, dtype=torch_dtype)
     text_emb = torch.randn(1, 1, 300, 896, device=device, dtype=torch_dtype)
     timestep = torch.randint(0, 1000, (1,), device=device, dtype=torch.long)
     flow_score = torch.tensor([2.0], device=device, dtype=torch_dtype)
@@ -280,7 +280,7 @@ def export_to_onnx(
     ):
         generator = torch.Generator(device=device).manual_seed(seed)
         latent_verify = torch.randn(
-            1, 128, 17, verify_height, verify_width,
+            1, 128, 3, verify_height, verify_width,
             generator=generator, device=device, dtype=torch_dtype
         )
         text_emb_verify = torch.randn(
