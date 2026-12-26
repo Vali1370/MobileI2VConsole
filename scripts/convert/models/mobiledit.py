@@ -524,7 +524,7 @@ class Attention(nn.Module):
         # Apply RoPE3D
         if T is None:
             T = 3  # default fallback
-        pos_thw = self._compute_rope_positions(q, T)
+        pos_thw = self._compute_rope_positions(q, T, HW)
         q = self.rope(q, pos_thw)
         k = self.rope(k, pos_thw)
 
@@ -571,14 +571,28 @@ class LiteLA(nn.Module):
         self.rope = RoPE3D()
         self.position_getter = PositionGetter3D()
 
-    def _compute_rope_positions(self, q, T):
-        """Compute RoPE positions from tensor shape and temporal factor."""
+    def _compute_rope_positions(self, q, T, HW=None):
+        """Compute RoPE positions using the actual latent height and width."""
         B, h, N, D = q.shape
         S = N // T
-        h_spatial = int(math.isqrt(S))
-        w_spatial = (S + h_spatial - 1) // h_spatial
-        pos_thw = self.position_getter(B, t=T, h=h_spatial, w=w_spatial, device=q.device)
-        return pos_thw
+        if HW is not None:
+            h_spatial, w_spatial = int(HW[0]), int(HW[1])
+            if h_spatial * w_spatial != S:
+                raise ValueError(
+                    f"RoPE spatial shape {h_spatial}x{w_spatial} does not match "
+                    f"{S} tokens per frame"
+                )
+        else:
+            # Fallback for callers that do not provide the original H/W.
+            h_spatial = int(math.isqrt(S))
+            w_spatial = (S + h_spatial - 1) // h_spatial
+            if h_spatial * w_spatial != S:
+                raise ValueError(
+                    "Exact RoPE height/width are required for non-square latent grids"
+                )
+        return self.position_getter(
+            B, t=T, h=h_spatial, w=w_spatial, device=q.device
+        )
 
     def attn_matmul(self, q, k, v):
         q = self.kernel_func(q)
