@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Manually audit the official MobileI2V checkpoint against the vendored model.
 
-This performs a strict CPU state-dict load only. It does not export ONNX,
-run inference, or change the Android app's model-download gate.
+This performs a strict CPU state-dict load and a small forward smoke test.
+It does not export ONNX or change the Android app's model-download gate.
 """
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from convert_mobilei2v_unet import create_model, load_checkpoint  # noqa: E402
+from mobiledit import MobileditONNXWrapper  # noqa: E402
 
 HF_REPO = "hustvl/MobileI2V"
 # Commit that introduced hybrid_371.pth; pinning avoids silently auditing
@@ -50,6 +51,7 @@ def main() -> int:
         },
         "device": "cpu",
         "strict_load_passed": False,
+        "forward_smoke_passed": False,
         "onnx_export_attempted": False,
         "android_inference_attempted": False,
     }
@@ -69,11 +71,40 @@ def main() -> int:
         # Exercise the exact strict loader used by the converter branch.
         load_checkpoint(model, checkpoint_path, torch.device("cpu"))
         report["strict_load_passed"] = True
-        report["result"] = (
-            "Checkpoint loaded strictly. This validates state-dict compatibility "
-            "only; it does not validate forward parity, ONNX export, or Android runtime."
-        )
         logging.info("STRICT CHECKPOINT LOAD PASSED")
+
+        # Run a bounded real CPU forward pass with the official weights. The
+        # 8x8 latent grid is smaller than production (23x40), but exercises all
+        # transformer blocks, first-frame conditioning, timestep and flow score.
+        torch.set_num_threads(2)
+        model.eval()
+        wrapper = MobileditONNXWrapper(model).eval()
+        latent = torch.randn(1, 128, 17, 8, 8, dtype=torch.float32)
+        text_emb = torch.randn(1, 1, 300, 896, dtype=torch.float32)
+        timestep = torch.tensor([500], dtype=torch.long)
+        flow_score = torch.tensor([2.0], dtype=torch.float32)
+
+        logging.info("Running bounded CPU forward smoke test (1x128x17x8x8)")
+        with torch.inference_mode():
+            output = wrapper(latent, text_emb, timestep, flow_score)
+
+        expected_shape = list(latent.shape)
+        report["forward_output_shape"] = list(output.shape)
+        report["forward_output_dtype"] = str(output.dtype)
+        if list(output.shape) != expected_shape:
+            raise RuntimeError(
+                f"Forward output shape {list(output.shape)} != expected {expected_shape}"
+            )
+        if not torch.isfinite(output).all():
+            raise RuntimeError("Forward output contains NaN or Inf values")
+        report["forward_smoke_passed"] = True
+        report["result"] = (
+            "Official checkpoint loaded strictly and completed a bounded CPU forward "
+            "smoke test with the expected output shape and finite values. This does "
+            "not validate ONNX export parity, production-resolution performance, "
+            "or Android runtime."
+        )
+        logging.info("CHECKPOINT LOAD AND FORWARD SMOKE TEST PASSED")
     except Exception as exc:  # preserve a machine-readable failure report
         report["error_type"] = type(exc).__name__
         report["error"] = str(exc)
@@ -86,7 +117,7 @@ def main() -> int:
         args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         logging.info("Audit report written to %s", args.report)
 
-    return 0 if report["strict_load_passed"] else 1
+    return 0 if report["strict_load_passed"] and report["forward_smoke_passed"] else 1
 
 
 if __name__ == "__main__":
