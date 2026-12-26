@@ -49,6 +49,14 @@ Those names do not match the upstream iOS component contract. In particular, the
 
 Neither route is implemented or validated by this audit.
 
+## Poco F4 feasibility and export strategy
+
+The official transformer has 16 hybrid attention blocks: 14 linear-attention blocks and 2 global-attention blocks. At the 720p padded input contract, the latent token sequence is 3 × 23 × 40 = 2,760 tokens, with 16 attention heads. A naïve full multi-head attention score tensor would contain 2,760 × 2,760 × 16 float32 values (about 466 MiB for that tensor alone). The upstream optimized implementation loops over heads for global attention; an Android export must preserve or replace this memory-conscious behavior and then prove numerical agreement. Do not export the naïve attention path for the phone.
+
+For Android, the practical first runtime candidate is ExecuTorch with XNNPACK CPU fallback, followed by a separate Vulkan GPU experiment. ExecuTorch publishes Android AAR integration, and its documentation lists XNNPACK and Vulkan among Android backends. This does not prove that every operator in MobileI2V is supported or fast on the Poco F4. A native Android binding/bridge is also needed before the current .NET MAUI app can call the runtime.
+
+The next proof-of-concept should therefore be a fixed-shape Transformer-only export at the exact 17-frame / 736×1280 padded contract, with the upstream optimized per-head attention path retained. First validate export on a Linux CI runner without downloading the large checkpoint; then run a small synthetic input through the exported runtime. Only after operator coverage and numerical tests pass should we consider packaging weights or integrating the decoder. A full video generation test still requires the actual trained checkpoints and a compatible VAE encoder.
+
 ## Release gate
 
 Do not enable a “models ready” state or claim offline generation until all of the following are true:
