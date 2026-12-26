@@ -36,7 +36,6 @@ from common.model_utils import (
     export_onnx,
     get_device,
     get_torch_dtype,
-    verify_onnx,
 )
 
 logger = logging.getLogger(__name__)
@@ -203,15 +202,17 @@ def export_to_onnx(
     # Batch=1 avoids OOM on 4 GB GPUs (the attention Q@K^T for batch=2 ×
     # 17 frames × 1024 tokens × 8 heads requires ~18 GiB).
     latent = torch.randn(1, 128, 17, 32, 32, device=device, dtype=torch_dtype)
-    text_emb = torch.randn(1, 300, 896, device=device, dtype=torch_dtype)
+    text_emb = torch.randn(1, 1, 300, 896, device=device, dtype=torch_dtype)
     timestep = torch.randint(0, 1000, (1,), device=device, dtype=torch.long)
+    flow_score = torch.tensor([2.0], device=device, dtype=torch_dtype)
 
     dummy_inputs = {
         'latent': latent,
         'text_emb': text_emb,
         'timestep': timestep,
+        'flow_score': flow_score,
     }
-    input_names = ['latent', 'text_emb', 'timestep']
+    input_names = ['latent', 'text_emb', 'timestep', 'flow_score']
     output_names = ['denoised_latent']
 
     # text_emb is included in dynamic_axes for forward compatibility
@@ -220,6 +221,7 @@ def export_to_onnx(
         'latent': {0: 'batch', 3: 'height', 4: 'width'},
         'text_emb': {0: 'batch', 1: 'text_tokens'},
         'timestep': {0: 'batch'},
+        'flow_score': {0: 'batch'},
         'denoised_latent': {0: 'batch', 3: 'height', 4: 'width'},
     }
 
@@ -289,16 +291,20 @@ def export_to_onnx(
             1, 128, 17, 8, 8, generator=generator, device=device, dtype=torch_dtype
         )
         text_emb_verify = torch.randn(
-            1, 300, 896, generator=generator, device=device, dtype=torch_dtype
+            1, 1, 300, 896, generator=generator, device=device, dtype=torch_dtype
         )
         timestep_verify = torch.tensor([500 + sample_index * 100], device=device, dtype=torch.long)
+        flow_score_verify = torch.tensor([2.0 + sample_index * 0.1], device=device, dtype=torch_dtype)
 
         with torch.no_grad():
-            reference = wrapper(latent_verify, text_emb_verify, timestep_verify).detach().float().cpu().numpy()
+            reference = wrapper(
+                latent_verify, text_emb_verify, timestep_verify, flow_score_verify
+            ).detach().float().cpu().numpy()
 
         feeds = {
             "latent": latent_verify.detach().float().cpu().numpy(),
             "timestep": timestep_verify.detach().cpu().numpy(),
+            "flow_score": flow_score_verify.detach().float().cpu().numpy(),
         }
         graph_input_names = {item.name for item in session.get_inputs()}
         if "text_emb" in graph_input_names:
