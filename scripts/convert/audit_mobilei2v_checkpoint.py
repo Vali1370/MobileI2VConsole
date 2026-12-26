@@ -22,7 +22,7 @@ from huggingface_hub import hf_hub_download
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from convert_mobilei2v_unet import create_model, load_checkpoint  # noqa: E402
+from convert_mobilei2v_unet import create_model, export_to_onnx, load_checkpoint  # noqa: E402
 from mobiledit import MobileditONNXWrapper  # noqa: E402
 
 HF_REPO = "hustvl/MobileI2V"
@@ -53,6 +53,7 @@ def main() -> int:
         "strict_load_passed": False,
         "forward_smoke_passed": False,
         "onnx_export_attempted": False,
+        "onnx_export_passed": False,
         "android_inference_attempted": False,
     }
 
@@ -98,13 +99,31 @@ def main() -> int:
         if not torch.isfinite(output).all():
             raise RuntimeError("Forward output contains NaN or Inf values")
         report["forward_smoke_passed"] = True
-        report["result"] = (
-            "Official checkpoint loaded strictly and completed a bounded CPU forward "
-            "smoke test with the expected output shape and finite values. This does "
-            "not validate ONNX export parity, production-resolution performance, "
-            "or Android runtime."
-        )
         logging.info("CHECKPOINT LOAD AND FORWARD SMOKE TEST PASSED")
+
+        # Export a bounded 8x8 dummy graph. H/W are dynamic, and the converter
+        # performs two independent ONNX Runtime vs PyTorch parity samples.
+        # This checks ONNX conversion, not production-resolution performance.
+        report["onnx_export_attempted"] = True
+        onnx_path = Path("mobilei2v_unet.onnx")
+        export_to_onnx(
+            model,
+            str(onnx_path),
+            torch.device("cpu"),
+            torch.float32,
+            False,
+            export_spatial_size=(8, 8),
+        )
+        report["onnx_export_passed"] = True
+        report["onnx_file_size_bytes"] = onnx_path.stat().st_size
+        report["onnx_file"] = str(onnx_path)
+        report["result"] = (
+            "Official checkpoint loaded strictly, passed a bounded CPU forward smoke "
+            "test, and exported an ONNX graph with both ONNX Runtime parity samples "
+            "passing. Production-resolution performance and Android runtime remain "
+            "untested."
+        )
+        logging.info("CHECKPOINT, FORWARD, ONNX EXPORT AND PARITY ALL PASSED")
     except Exception as exc:  # preserve a machine-readable failure report
         report["error_type"] = type(exc).__name__
         report["error"] = str(exc)
@@ -117,7 +136,7 @@ def main() -> int:
         args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         logging.info("Audit report written to %s", args.report)
 
-    return 0 if report["strict_load_passed"] and report["forward_smoke_passed"] else 1
+    return 0 if report["strict_load_passed"] and report["forward_smoke_passed"] and report["onnx_export_passed"] else 1
 
 
 if __name__ == "__main__":
