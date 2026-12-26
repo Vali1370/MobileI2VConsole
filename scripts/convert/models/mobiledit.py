@@ -627,7 +627,7 @@ class LiteLA(nn.Module):
         # Apply RoPE3D
         if T is None:
             T = 3  # default fallback
-        pos_thw = self._compute_rope_positions(q, T)
+        pos_thw = self._compute_rope_positions(q, T, HW)
         q = self.rope(q, pos_thw)
         k = self.rope(k, pos_thw)
 
