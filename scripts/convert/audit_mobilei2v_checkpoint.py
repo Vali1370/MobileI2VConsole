@@ -50,6 +50,13 @@ def main() -> int:
             "filename": HF_FILENAME,
         },
         "device": "cpu",
+        "inference_contract": {
+            "output_frames": 17,
+            "temporal_latent_frames": 3,
+            "latent_height": 23,
+            "latent_width": 40,
+            "onnx_spatial_shape_is_static": True,
+        },
         "strict_load_passed": False,
         "forward_smoke_passed": False,
         "onnx_export_attempted": False,
@@ -128,7 +135,7 @@ def main() -> int:
         report["error"] = str(exc)
         report["traceback"] = traceback.format_exc()
         report["result"] = "Checkpoint compatibility audit failed."
-        logging.exception("STRICT CHECKPOINT LOAD FAILED")
+        logging.exception("CHECKPOINT COMPATIBILITY AUDIT FAILED")
     finally:
         report["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
         report["max_rss_kib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
