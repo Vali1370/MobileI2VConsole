@@ -192,6 +192,12 @@ jobs:
         timeout-minutes: 30
         run: |
           set -euo pipefail
+          # sdkmanager installs adb under platform-tools; GitHub's runner PATH
+          # does not automatically include the Android SDK platform-tools dir.
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          export LD_LIBRARY_PATH="$ANDROID_HOME/emulator/lib64:$ANDROID_HOME/emulator/lib64/qt/lib:$ANDROID_HOME/emulator/lib:$ANDROID_HOME/emulator/qemu/linux-x86_64:${LD_LIBRARY_PATH:-}"
+          command -v adb
+          adb version
           echo "Runner: $(uname -a)"
           if [ -e /dev/kvm ]; then
             echo "KVM device detected; using hardware acceleration."
