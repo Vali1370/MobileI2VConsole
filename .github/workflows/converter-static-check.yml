@@ -37,6 +37,18 @@ jobs:
       - name: Compile converter Python files
         run: python -m compileall -q scripts/convert
 
+  flow-euler-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Run FlowEuler scheduler contract smoke test
+        run: dotnet run --project tests/FlowEulerContractSmoke/FlowEulerContractSmoke.csproj --configuration Release
+
 
   ltx-vae-encoder-audit:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[run-ltx-vae-audit]')
