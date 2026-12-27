@@ -113,7 +113,7 @@ jobs:
 
   ort-android-smoke:
     name: Run C# ONNX Runtime session on Android emulator
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
