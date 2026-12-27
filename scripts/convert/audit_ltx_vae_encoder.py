@@ -95,11 +95,22 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path, default=Path("ltx-vae-encoder-audit.json"))
     parser.add_argument("--onnx", type=Path, default=Path("ltx_vae_encoder_posterior.onnx"))
-    parser.add_argument("--size", type=int, default=256,
-                        help="Square audit image size; must be divisible by 32 (default: 256)")
+    parser.add_argument("--size", type=int, default=None,
+                        help="Deprecated shorthand for a square image size")
+    parser.add_argument("--height", type=int, default=None,
+                        help="Input image height; must be divisible by 32")
+    parser.add_argument("--width", type=int, default=None,
+                        help="Input image width; must be divisible by 32")
     args = parser.parse_args()
-    if args.size < 64 or args.size % 32:
-        parser.error("--size must be at least 64 and divisible by 32")
+    if args.size is not None:
+        if args.height is not None or args.width is not None:
+            parser.error("Use --size or --height/--width, not both")
+        height = width = args.size
+    else:
+        height = args.height if args.height is not None else 256
+        width = args.width if args.width is not None else 256
+    if height < 64 or width < 64 or height % 32 or width % 32:
+        parser.error("Both --height and --width must be at least 64 and divisible by 32")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     report = {
@@ -107,8 +118,8 @@ def main() -> int:
         "revision": REVISION,
         "weights_sha256_expected": WEIGHTS_SHA256,
         "mobilei2v_external_scale": MOBILEI2V_SCALE,
-        "input_shape": [1, 3, 1, args.size, args.size],
-        "posterior_shape": [1, 128, 1, args.size // 32, args.size // 32],
+        "input_shape": [1, 3, 1, height, width],
+        "posterior_shape": [1, 128, 1, height // 32, width // 32],
         "strict_encoder_load_passed": False,
         "forward_passed": False,
         "onnx_export_passed": False,
@@ -140,11 +151,11 @@ def main() -> int:
 
         generator = torch.Generator(device="cpu").manual_seed(41027)
         sample = torch.randn(
-            1, 3, 1, args.size, args.size, generator=generator, dtype=torch.float32
+            1, 3, 1, height, width, generator=generator, dtype=torch.float32
         ).clamp(-1, 1)
         with torch.inference_mode():
             mean, logvar = wrapper(sample)
-        expected = [1, 128, 1, args.size // 32, args.size // 32]
+        expected = [1, 128, 1, height // 32, width // 32]
         if list(mean.shape) != expected or list(logvar.shape) != expected:
             raise RuntimeError(
                 f"Unexpected posterior shapes: mean={list(mean.shape)}, "
@@ -164,7 +175,7 @@ def main() -> int:
             raise RuntimeError("Scaled sampled latent contains NaN or Inf values")
         report["scaled_sample_shape"] = list(sampled_latent.shape)
 
-        logging.info("Exporting fixed %dx%d LTX encoder posterior graph", args.size, args.size)
+        logging.info("Exporting fixed %dx%d LTX encoder posterior graph", height, width)
         torch.onnx.export(
             wrapper,
             (sample,),
@@ -210,7 +221,7 @@ def main() -> int:
         for seed in (41028, 41029):
             g = torch.Generator(device="cpu").manual_seed(seed)
             image = torch.randn(
-                1, 3, 1, args.size, args.size, generator=g, dtype=torch.float32
+                1, 3, 1, height, width, generator=g, dtype=torch.float32
             ).clamp(-1, 1)
             with torch.inference_mode():
                 ref_mean, ref_logvar = wrapper(image)
@@ -235,7 +246,7 @@ def main() -> int:
         report["result"] = (
             "Pinned LTX VAE encoder loaded strictly, passed a CPU posterior forward, "
             "exported mean/logvar to ONNX, and passed two ONNX Runtime CPU parity samples. "
-            "This is a small-square export audit, not the production 736x1280 or Android test."
+            "This is a fixed-shape export audit; Android runtime is not tested."
         )
         logging.info("LTX VAE ENCODER LOAD, FORWARD, EXPORT AND PARITY ALL PASSED")
     except Exception as error:
