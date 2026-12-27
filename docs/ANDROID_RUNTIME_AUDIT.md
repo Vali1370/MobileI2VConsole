@@ -101,9 +101,24 @@ The exporter also normalizes negative `Transpose.perm` axes produced by PyTorch 
 The Android export should expose posterior mean and log-variance as separate
 ONNX outputs. Sampling and the 0.41407 MobileI2V scale can then be applied in
 the host pipeline with an explicit random seed, making parity tests
-reproducible. The first audit should compare PyTorch and ONNX at a small
-32-divisible image size; the production export must then be separately checked
-at 736×1280 and produce the exact 1×128×1×23×40 posterior shape.
+reproducible. The production LTX encoder audit has now passed at 736×1280 and
+produces the exact 1×128×1×23×40 posterior shape.
+
+### Turbo-VAED-LTX decoder audit
+
+The pinned decoder checkpoint also passed its first small CPU/ONNX audit in
+[run 52082420122](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52082420122):
+
+- Strict decoder state-dict loading passed with the pinned checkpoint SHA-256.
+- Input latent shape: `[1,128,1,8,8]`; decoded output: `[1,3,1,256,256]`.
+- ONNX export and two ONNX Runtime CPU parity samples passed.
+- Maximum absolute errors: `7.51e-06` and `5.36e-06`.
+- Decoder ONNX graph size: 167,796,230 bytes (~168 MB).
+- Peak process RSS: 1,205,668 KiB (~1.15 GiB).
+
+A separate production audit is now testing the full 17-frame padded 720p contract:
+latent `[1,128,3,23,40]` to video `[1,3,17,736,1280]`. The small audit
+does not establish production-video decoding or Android execution.
 
 Sources:
 - MobileI2V inference configuration:
