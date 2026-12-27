@@ -156,7 +156,7 @@ jobs:
           yes | "$SDKMANAGER" --licenses
           set -o pipefail
           "$SDKMANAGER" --install \
-            "platform-tools" "emulator" "platforms;android-30" \
+            "platform-tools" "emulator" "platforms;android-35" \
             "build-tools;36.0.0" "system-images;android-35;google_apis;x86_64"
 
       - name: Install .NET MAUI Android workload
@@ -199,7 +199,7 @@ jobs:
 
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             --name mobilei2v-ci \
-            --package "system-images;android-30;google_apis;x86_64" \
+            --package "system-images;android-35;google_apis;x86_64" \
             --device "pixel_2" --force
           echo "Created AVD files:"
           find "$ANDROID_AVD_HOME" -maxdepth 2 -type f -print
