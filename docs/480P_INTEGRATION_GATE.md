@@ -10,7 +10,7 @@ The three 480p components have passed independent CPU checkpoint/forward/export/
 
 ## Reproducible 480p component results
 
-Workflow: [run 52094538523](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52094538523)
+Workflow: [run 52101668581](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52101668581)
 
 | Component | Fixed input/output contract | ONNX bytes | CPU parity |
 |---|---|---:|---|
@@ -24,14 +24,14 @@ Pinned source checkpoints:
 - Decoder: `hustvl/Turbo-VAED@5c6007198f612fee2a8ae33973fd539ce488520/Turbo-VAED-LTX.pth`, SHA-256 `9d570c27e257bf38dd464839335a228893e0a337d518772abb39044c4092a64d`.
 
 Compact report artifacts from run 52094538523:
-- Transformer report: artifact 17970277517.
-- Encoder report: artifact 17970023698.
-- Decoder report: artifact 17969299109.
+- Transformer report: artifact 17973266911.
+- Encoder report: artifact 17972762336.
+- Decoder report: artifact 17972414343.
 
 Observed process high-water marks during the CI export audits:
-- Transformer: 5,099,052 KiB (~4.86 GiB).
-- Encoder: 4,374,532 KiB (~4.17 GiB).
-- Decoder: 5,303,412 KiB (~5.06 GiB).
+- Transformer: 5,061,424 KiB (~4.83 GiB).
+- Encoder: 4,369,652 KiB (~4.17 GiB).
+- Decoder: 5,471,952 KiB (~5.22 GiB).
 
 These high-water marks include model loading/export and are **not** Android runtime measurements. They reinforce that 6 GB device feasibility cannot be inferred from CPU parity. ONNX graph file sizes are dominated by weights; 480p reduces activation dimensions but does not shrink the checkpoint weights.
 
@@ -88,3 +88,19 @@ The workflow was revised at commit `1adf39f320940b221e17cd4037f7522f5dcff25a` to
 ## Text-conditioning audit clarification
 
 The sampler's generic CFG implementation must not be mistaken for an effective text-conditioned MobileI2V model. In the exact vendored model used by the `hybrid_371.pth` converter, `Mobiledit.forward` computes caption embeddings and passes them into each block, but `SanaBlock_cross.forward` and `SanaBlock_vanila.forward` never read their `y` argument. Their output depends on latent tokens, timestep embedding, and flow-score embedding. The unconditional and conditional CFG branches therefore produce the same prediction for this architecture, so changing the prompt does not control generation. The converter now runs an alternate-text invariance check and logs actual ONNX graph input names. Do not ship a prompt control as functional unless a separately verified text-conditioned checkpoint/model path is implemented.
+
+
+## Latest 480p rerun: text-conditioning invariance confirmed
+
+Run [52101668581](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52101668581) completed successfully after adding the alternate-text check. The transformer JSON report (artifact 17973266911) records:
+- strict checkpoint load: passed;
+- CPU forward: passed;
+- ONNX export and two ONNX Runtime parity samples: passed;
+- `text_conditioning_invariant: true`;
+- maximum absolute output difference after replacing text embeddings: exactly `0.0`;
+- transformer ONNX size: 1,082,952,772 bytes;
+- process high-water mark: 5,061,424 KiB (~4.83 GiB).
+
+The encoder and decoder report artifacts from the same run also passed. Encoder peak RSS was 4,369,652 KiB (~4.17 GiB); decoder peak RSS was 5,471,952 KiB (~5.22 GiB). These are separate Linux CI process peaks, not simultaneous app memory and not Android measurements.
+
+The decoder's random-latent smoke output ranged from approximately -1.886 to 1.667. Upstream video serialization clamps decoded pixels to [-1,1] before converting to 8-bit output. The Android post-processing must preserve that behavior, then apply the verified visible-width crop; validate it again using actual denoised latents before calling the video path complete.
