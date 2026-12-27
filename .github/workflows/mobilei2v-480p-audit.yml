@@ -75,14 +75,21 @@ jobs:
             --height 480 --width 864 \
             --report encoder-480p-audit.json \
             --onnx ltx_vae_encoder_480p.onnx
-      - name: Upload encoder report and ONNX
+          cat encoder-480p-audit.json
+      - name: Upload encoder report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: mobilei2v-encoder-480p-audit
-          path: |
-            encoder-480p-audit.json
-            ltx_vae_encoder_480p.onnx
+          name: mobilei2v-encoder-480p-report
+          path: encoder-480p-audit.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload encoder ONNX graph
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilei2v-encoder-480p-onnx
+          path: ltx_vae_encoder_480p.onnx
           if-no-files-found: warn
           retention-days: 14
 
@@ -106,13 +113,20 @@ jobs:
             --frames 17 --latent-height 15 --latent-width 27 --visible-width 854 \
             --report decoder-480p-audit.json \
             --onnx turbo_vaed_decoder_480p.onnx
-      - name: Upload decoder report and ONNX
+          cat decoder-480p-audit.json
+      - name: Upload decoder report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: mobilei2v-decoder-480p-audit
-          path: |
-            decoder-480p-audit.json
-            turbo_vaed_decoder_480p.onnx
+          name: mobilei2v-decoder-480p-report
+          path: decoder-480p-audit.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload decoder ONNX graph
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilei2v-decoder-480p-onnx
+          path: turbo_vaed_decoder_480p.onnx
           if-no-files-found: warn
           retention-days: 14
