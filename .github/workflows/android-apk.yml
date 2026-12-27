@@ -3,7 +3,15 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, fix/block-unverified-model-downloads]
+    branches: [main, fix/block-unverified-model-downloads, fix/strict-mobilei2v-checkpoint-validation]
+    paths:
+      - "src/MobileI2VConsole/**"
+      - "MobileI2VConsole.sln"
+      - ".github/workflows/android-apk.yml"
+  pull_request:
+    branches:
+      - main
+      - fix/block-unverified-model-downloads
     paths:
       - "src/MobileI2VConsole/**"
       - "MobileI2VConsole.sln"
@@ -68,11 +76,18 @@ jobs:
             --no-restore \
             -p:AndroidPackageFormat=apk
 
-      - name: Verify APK output
+      - name: Verify APK output and ONNX Runtime ARM64 native library
         shell: bash
         run: |
-          find src/MobileI2VConsole/bin/Debug/net10.0-android -type f -name "*.apk" -print
-          test -n "$(find src/MobileI2VConsole/bin/Debug/net10.0-android -type f -name "*.apk" -print -quit)"
+          APK="$(find src/MobileI2VConsole/bin/Debug/net10.0-android -type f -name "*.apk" -print -quit)"
+          test -n "$APK"
+          echo "APK: $APK"
+          echo "Packaged ARM64 native libraries:"
+          unzip -l "$APK" | grep -E "lib/arm64-v8a/.*\.so$" || true
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libonnxruntime.so" || {
+            echo "::error::The ARM64 APK does not contain libonnxruntime.so."
+            exit 1
+          }
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

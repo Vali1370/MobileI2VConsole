@@ -1,6 +1,6 @@
 # MobileI2V Console
 
-**On-device image-to-video generation for Android.** Converts static images into 720p H.264 MP4 video using the MobileI2V diffusion model and Turbo-VAED video decoder, running entirely on-device via ONNX Runtime.
+**Android image-to-video app prototype based on MobileI2V.** The app shell and a transformer ONNX conversion audit are under development; complete offline generation is not yet available or verified.
 
 [![Target](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android)](https://developer.android.com)
 [![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com)
@@ -10,22 +10,21 @@
 
 ---
 
+## Development status — 27 December 2026
+
+This repository does **not** yet contain a verified, end-to-end Android image-to-video generator. The model-download gate is intentionally closed. Do not run the legacy `convert_all.py` instructions below or expect the four old ONNX download URLs to work; those names and tensor shapes do not match the official MobileI2V deployment contract.
+
+**Verified:** the official `hybrid_371.pth` transformer checkpoint was strictly loaded, run through a CPU forward pass at the fixed 720p latent shape `[1,128,3,23,40]`, exported to a 1.06 GB ONNX graph, and compared against ONNX Runtime CPU on two samples. See the [audit workflow](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52008725360) and [runtime audit notes](docs/ANDROID_RUNTIME_AUDIT.md).
+
+**Still unverified:** LTX VAE image encoding, Turbo-VAED-LTX video decoding, the complete sampling pipeline, Android ARM64 session creation, Poco F4 memory/performance, and on-device video output. The app must not claim generation-ready until these gates pass.
+
 ## Overview
 
-MobileI2V Console brings the [MobileI2V](https://huggingface.co/hustvl/MobileI2V) image-to-video diffusion model to Android devices. It combines a lightweight UNet with a 2-step turbo diffusion schedule and the Turbo-VAED video decoder to produce short 720p video clips from a single image and optional text prompt.
+MobileI2V Console is a .NET MAUI Android app shell for a future offline image-to-video pipeline. The upstream model is a hybrid transformer, not a generic UNet. Its official deployment contract uses 128 latent channels and 3 temporal latent frames for a 17-frame video. The old four-model/Qwen2/4-channel descriptions in the legacy notes below are not valid implementation guidance.
 
-**Key features:**
+## Legacy prototype architecture (not validated)
 
-- **Fully on-device** — no cloud API calls. All inference runs locally via ONNX Runtime.
-- **Image-to-video** — pick an image from your gallery or camera, optionally describe the desired motion with text.
-- **720p output** — 17 frames at 17 FPS, encoded to H.264 MP4 via Android MediaCodec.
-- **Prompt templates** — quick-select motion descriptions (gentle motion, zoom, pan, etc.).
-- **MVVM architecture** — built with .NET MAUI and CommunityToolkit.Mvvm.
-- **Cancelable pipeline** — progress reporting and cancellation at every step.
-
----
-
-## Architecture
+The diagram and detailed pipeline notes in this section describe original prototype assumptions. They are retained for history only and must not be used as the model contract. The verified contract is documented in [ANDROID_RUNTIME_AUDIT.md](docs/ANDROID_RUNTIME_AUDIT.md).
 
 The app follows the MVVM pattern with dependency injection. The inference pipeline runs four ONNX models in sequence, then encodes the output frames to video.
 

@@ -499,14 +499,27 @@ class Attention(nn.Module):
             self.q_norm = nn.Identity()
             self.k_norm = nn.Identity()
 
-    def _compute_rope_positions(self, q, T):
-        """Compute RoPE positions from token count and temporal factor."""
+    def _compute_rope_positions(self, q, T, HW=None):
+        """Compute RoPE positions using the actual latent height and width."""
         B, H, N, D = q.shape
         S = N // T
-        h_spatial = int(math.isqrt(S))
-        w_spatial = (S + h_spatial - 1) // h_spatial
-        pos_thw = self.position_getter(B, t=T, h=h_spatial, w=w_spatial, device=q.device)
-        return pos_thw
+        if HW is not None:
+            h_spatial, w_spatial = int(HW[0]), int(HW[1])
+            if h_spatial * w_spatial != S:
+                raise ValueError(
+                    f"RoPE spatial shape {h_spatial}x{w_spatial} does not match "
+                    f"{S} tokens per frame"
+                )
+        else:
+            h_spatial = int(math.isqrt(S))
+            w_spatial = (S + h_spatial - 1) // h_spatial
+            if h_spatial * w_spatial != S:
+                raise ValueError(
+                    "Exact RoPE height/width are required for non-square latent grids"
+                )
+        return self.position_getter(
+            B, t=T, h=h_spatial, w=w_spatial, device=q.device
+        )
 
     def forward(self, x, HW=None, T=None):
         B, N, C = x.shape
@@ -524,7 +537,7 @@ class Attention(nn.Module):
         # Apply RoPE3D
         if T is None:
             T = 3  # default fallback
-        pos_thw = self._compute_rope_positions(q, T)
+        pos_thw = self._compute_rope_positions(q, T, HW)
         q = self.rope(q, pos_thw)
         k = self.rope(k, pos_thw)
 
@@ -571,14 +584,28 @@ class LiteLA(nn.Module):
         self.rope = RoPE3D()
         self.position_getter = PositionGetter3D()
 
-    def _compute_rope_positions(self, q, T):
-        """Compute RoPE positions from tensor shape and temporal factor."""
+    def _compute_rope_positions(self, q, T, HW=None):
+        """Compute RoPE positions using the actual latent height and width."""
         B, h, N, D = q.shape
         S = N // T
-        h_spatial = int(math.isqrt(S))
-        w_spatial = (S + h_spatial - 1) // h_spatial
-        pos_thw = self.position_getter(B, t=T, h=h_spatial, w=w_spatial, device=q.device)
-        return pos_thw
+        if HW is not None:
+            h_spatial, w_spatial = int(HW[0]), int(HW[1])
+            if h_spatial * w_spatial != S:
+                raise ValueError(
+                    f"RoPE spatial shape {h_spatial}x{w_spatial} does not match "
+                    f"{S} tokens per frame"
+                )
+        else:
+            # Fallback for callers that do not provide the original H/W.
+            h_spatial = int(math.isqrt(S))
+            w_spatial = (S + h_spatial - 1) // h_spatial
+            if h_spatial * w_spatial != S:
+                raise ValueError(
+                    "Exact RoPE height/width are required for non-square latent grids"
+                )
+        return self.position_getter(
+            B, t=T, h=h_spatial, w=w_spatial, device=q.device
+        )
 
     def attn_matmul(self, q, k, v):
         q = self.kernel_func(q)
@@ -613,7 +640,7 @@ class LiteLA(nn.Module):
         # Apply RoPE3D
         if T is None:
             T = 3  # default fallback
-        pos_thw = self._compute_rope_positions(q, T)
+        pos_thw = self._compute_rope_positions(q, T, HW)
         q = self.rope(q, pos_thw)
         k = self.rope(k, pos_thw)
 
@@ -1228,7 +1255,7 @@ class Mobiledit(nn.Module):
             timestep: (B, N) or (B,) timestep values
             guide_image: (B, C, 1, H, W) first frame (guide) image
             y: (B, 1, L, C) text embeddings
-            cond_mask: (B,) conditioning mask
+            cond_mask: (B,) or (B, T*H*W) conditioning mask
             flow_score: (B,) flow score values
             mask: optional attention mask
             data_info: optional dict with extra info
@@ -1250,7 +1277,13 @@ class Mobiledit(nn.Module):
         # Timestep and flow score conditioning
         num_patches = T * S
         timestep = timestep.unsqueeze(1).repeat(1, num_patches)
-        cond_mask = cond_mask.unsqueeze(1).repeat(1, num_patches)
+        if cond_mask.ndim == 1:
+            cond_mask = cond_mask.unsqueeze(1).expand(-1, num_patches)
+        elif cond_mask.ndim != 2 or cond_mask.shape[1] != num_patches:
+            raise ValueError(
+                f"cond_mask must have shape (B,) or (B, {num_patches}), "
+                f"got {tuple(cond_mask.shape)}"
+            )
         timestep = torch.min(timestep, (1.0 - cond_mask) * 1000)
         timestep = timestep / 1000.0
         t = self.t_embedder(timestep.to(x.dtype))  # (B, N, D)
@@ -1391,41 +1424,39 @@ def mobiledit_300m_P1_D16(**kwargs):
 # ============================================================
 
 class MobileditONNXWrapper(nn.Module):
-    """ONNX-friendly wrapper around Mobiledit.
+    """ONNX-friendly wrapper matching the official FlowEuler conditioning contract.
 
-    Exposes a clean forward(latent, text_emb, timestep) interface.
-    guide_image and flow_score are injected as constants.
-
-    NOTE: text_emb is passed to the model's transformer blocks but
-    neither SanaBlock_cross nor SanaBlock_vanila use the y argument
-    in their forward — they only do self-attention + MLP.
-    As a result, the JIT tracer prunes text_emb from the exported
-    ONNX graph (only latent and timestep remain as inputs).
+    The first latent frame is conditioned (mask=1); all generated frames
+    remain denoisable (mask=0). flow_score is an explicit model input.
+    The text embedding is kept as a correctly shaped input for the original
+    model interface, although the current vendored blocks do not consume it.
     """
 
     def __init__(self, model):
         super().__init__()
         self.model = model
 
-    def forward(self, latent, text_emb, timestep):
+    def forward(self, latent, text_emb, timestep, flow_score):
         """
         Args:
-            latent: (B, C, T, H, W) latent video tensor
-            text_emb: (B, 1, L, C) text embeddings — UNUSED by blocks,
-                pruned from ONNX graph by JIT tracer.
-            timestep: (B,) or (B, 1) diffusion timestep
-        Returns:
-            (B, C_out, T, H, W) predicted denoised latent
+            latent: (B, 128, 3, H, W) latent video tensor for a 17-frame decoded clip
+            text_emb: (B, 1, 300, 896) text embeddings
+            timestep: (B,) diffusion timestep
+            flow_score: (B,) conditioning score from the pipeline
         """
-        B = latent.shape[0]
-
-        # guide_image: use first frame of latent
+        batch, _, frames, height, width = latent.shape
         guide_image = latent[:, :, :1, :, :]
 
-        # cond_mask: always 1.0 (fully conditioned)
-        cond_mask = torch.ones(B, device=latent.device, dtype=latent.dtype)
+        # Match FlowEuler.sample(): only the first frame is conditioned.
+        first_frame = torch.ones(
+            (batch, height * width), device=latent.device, dtype=latent.dtype
+        )
+        generated_frames = torch.zeros(
+            (batch, (frames - 1) * height * width),
+            device=latent.device, dtype=latent.dtype,
+        )
+        cond_mask = torch.cat((first_frame, generated_frames), dim=1)
 
-        # flow_score: default 2.0
-        flow_score = torch.full((B,), 2.0, device=latent.device, dtype=latent.dtype)
-
-        return self.model(latent, timestep, guide_image, text_emb, cond_mask, flow_score)
+        return self.model(
+            latent, timestep, guide_image, text_emb, cond_mask, flow_score
+        )

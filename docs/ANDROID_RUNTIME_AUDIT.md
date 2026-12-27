@@ -28,7 +28,7 @@ The current upstream iOS pipeline validates these float32 tensor shapes:
 
 The image is padded/prepared at 1280 × 736, then the decoded frames are cropped to 720 visible rows. The model uses 128 latent channels, not 4.
 
-The distilled pipeline uses exactly two Flow-Euler steps with timesteps [1000, 760] and sigmas [1, 0.76, 0]. The first-frame latent is reinserted after each denoising step. This is a specific distilled scheduler, not a generic diffusion scheduler.
+The upstream training/inference pipeline uses a 17-frame output clip with only 3 temporal VAE latents: `num_frames // 8 + 1`. The reference image is encoded to one latent frame and inserted into the first temporal slot. The original inference script uses FlowEuler; the separate iOS distilled pipeline uses its own reduced-step schedule. Do not conflate the 17 RGB output frames with 17 transformer latent frames.
 
 ## Mismatch with the current Android prototype
 
@@ -45,13 +45,78 @@ Those names do not match the upstream iOS component contract. In particular, the
 
 The upstream inference README uses the trained `hybrid_371.pth` checkpoint for the original CUDA pipeline. The separate Core ML exporter does not load that file directly for the Transformer: it expects a Diffusers-format directory containing `config.json` and `diffusion_pytorch_model.safetensors`, and loads it with strict state-dict matching. The Turbo-VAED exporter accepts a Turbo-VAED checkpoint, but the iOS pipeline also needs a separate `VAEEncoder` model that is not emitted by the two-component Core ML exporter. Therefore, a working Android conversion still needs a verified mapping from the released training checkpoint to the deployment architecture, plus an independently implemented/validated VAE encoder. Do not assume the released `.pth` can simply be renamed or loaded as the Core ML exporter's expected weights.
 
+## VAE component sources and conversion boundary
+
+The upstream training configuration identifies the source video VAE as
+`Lightricks/LTX-Video` (`vae_type: video-vae`, 128 latent channels,
+32× spatial downsampling, temporal compression by 8, scale factor 0.41407).
+Its published VAE subfolder contains `config.json` and
+`diffusion_pytorch_model.safetensors` (approximately 1.68 GB). This is the
+teacher VAE used for image encoding; it is not a ready-made Android ONNX model.
+
+The decoder replacement used by MobileI2V is the matching
+`Turbo-VAED-LTX.pth` checkpoint from `hustvl/Turbo-VAED` (approximately
+169 MB). The official MobileI2V Core ML exporter loads this checkpoint through
+its dedicated `TurboVAEDDecoder` implementation with strict state-dict
+validation. It is not interchangeable with the other Turbo-VAED variants and
+must not be renamed to `turbo_vaed.onnx`.
+
+The upstream Core ML exporter produces a decoder package only. The iOS app
+still requires a separate `VAEEncoder` package. For Android, the encoder and
+decoder therefore need their own ONNX/ExecuTorch exports, runtime operator
+checks, numerical reconstruction tests, and source/version/hash manifest.
+Neither component is currently integrated into this Android app.
+
+### Pinned VAE source artifacts
+
+The source artifacts and checksums have now been identified so conversion can be
+reproducible rather than relying on moving `main` branches:
+
+| Component | Pinned source revision | File | Size | SHA-256 |
+|---|---|---|---:|---|
+| LTX teacher VAE (encoder source) | `Lightricks/LTX-Video@05be24f065a268e3b7881b63a114dbf52ce68fd1` | `vae/diffusion_pytorch_model.safetensors` | 1.68 GB | `265ca87cb5dff5e37f924286e957324e282fe7710a952a7dafc0df43883e2010` |
+| Turbo decoder | `hustvl/Turbo-VAED@5c6007198f612fee2a8ae33973fd539ce4885208` | `Turbo-VAED-LTX.pth` | 169 MB | `9d570c27e257bf38dd464839335a228893e0a337d518772abb39044c4092a64d` |
+
+For the mobile 720p padded contract, the encoder input is
+`[1,3,1,736,1280]`; the posterior mean and log-variance each have shape
+`[1,128,1,23,40]`. The original Diffusers implementation splits the encoder
+output into mean/log-variance, clamps log-variance to [-30, 20], samples
+`mean + exp(0.5 * logvar) * epsilon`, and MobileI2V then multiplies the sampled
+latent by its external `scale_factor=0.41407`. The LTX VAE's own
+`config.scaling_factor` is a separate setting and must not be substituted for
+the MobileI2V external scale.
+
+The Android export should expose posterior mean and log-variance as separate
+ONNX outputs. Sampling and the 0.41407 MobileI2V scale can then be applied in
+the host pipeline with an explicit random seed, making parity tests
+reproducible. The first audit should compare PyTorch and ONNX at a small
+32-divisible image size; the production export must then be separately checked
+at 736×1280 and produce the exact 1×128×1×23×40 posterior shape.
+
+Sources:
+- MobileI2V inference configuration:
+  `configs/mobilei2v_config/MobileI2V_300M_img512.yaml`
+- Official component exporter:
+  `deployment/coreml/export.py`
+- Official decoder implementation:
+  `deployment/coreml/vae.py`
+- LTX-Video VAE weights: https://huggingface.co/Lightricks/LTX-Video/tree/main/vae
+- Turbo-VAED weights: https://huggingface.co/hustvl/Turbo-VAED/tree/main
+
 ## Android runtime options
 
-- **ONNX Runtime:** a possible Android route only after producing actual ONNX exports and validating their operators, input/output names, shapes, dtypes, and numerical agreement. Start with CPU/XNNPACK; accelerator behavior is device- and model-specific.
-- **ExecuTorch:** an alternative PyTorch export/runtime route with Android AAR integration and XNNPACK, Vulkan, and Qualcomm backends. It would require a separately validated `.pte` export and Android integration; changing the runtime dependency alone does not convert the model.
-- **Qualcomm QNN:** do not assume support on every Snapdragon device. The current ExecuTorch Qualcomm chipset enum does not list SM8250, and the guide's verified Android examples are SM8450 and SM8550. Therefore QNN is not a supported target for the Poco F4's Snapdragon 870 in the current documented configuration; do not plan around QNN acceleration.
+- **ONNX Runtime with .NET MAUI:** this is the preferred first route, and the app already references `Microsoft.ML.OnnxRuntime` 1.27.0. The official ONNX Runtime mobile guide explicitly lists `Microsoft.ML.OnnxRuntime` and `Microsoft.ML.OnnxRuntime.Managed` for Android/iOS C# MAUI/Xamarin apps. A separate Java/C++ bridge is therefore not inherently required. The exact ARM64 native-library packaging and a real Android `InferenceSession` load still need CI/device verification.
+- **Execution provider:** begin with the default CPU provider. Android also offers XNNPACK and NNAPI, but they must be explicitly configured and performance is model/device specific. The transformer graph is not quantized, so XNNPACK is a sensible later experiment after CPU correctness. Do not silently treat an EP fallback as acceleration.
+- **ExecuTorch:** retain as an alternative only if ONNX operator coverage or mobile memory/performance proves inadequate. It requires its own validated `.pte` export and Android integration; changing the runtime dependency does not convert the model.
+- **Qualcomm QNN:** do not assume support on every Snapdragon device. The current documented ExecuTorch Qualcomm target set does not include the Poco F4's SM8250/Snapdragon 870; do not plan around QNN acceleration without a verified backend/device test.
 
-Neither route is implemented or validated by this audit.
+Official references:
+- ONNX Runtime mobile guide (MAUI/Xamarin C# package guidance and CPU/XNNPACK/NNAPI options): https://onnxruntime.ai/docs/tutorials/mobile/
+- Android package and custom-build guidance: https://onnxruntime.ai/docs/install/
+- Android NNAPI provider: https://onnxruntime.ai/docs/execution-providers/NNAPI-ExecutionProvider.html
+- Android XNNPACK provider: https://onnxruntime.ai/docs/execution-providers/Xnnpack-ExecutionProvider.html
+
+The .NET package is already referenced by the app, but Android native packaging, ARM64 session creation, and inference on the actual 1.06 GB transformer graph are not yet verified.
 
 ## Poco F4 feasibility and export strategy
 
@@ -73,3 +138,57 @@ Do not enable a “models ready” state or claim offline generation until all o
 6. An on-device test completes an image-to-video generation and records peak memory, runtime, output dimensions, and thermal behavior on the target device.
 
 Until then, keep automatic downloads disabled and report that the Android model package is not yet available.
+
+## Converter safety corrections (2026-12-26)
+
+The legacy ONNX converter previously loaded a filtered subset of the checkpoint with
+`strict=False`, allowed missing parameters and positional-embedding mismatches, and
+continued after ONNX Runtime verification errors. It also used a conditioning mask
+that marked every frame as conditioned and fixed `flow_score` to a constant.
+
+The converter branch now:
+- requires every trainable parameter to exist and have the exact expected shape;
+- rejects non-finite weights and all non-positional shape mismatches;
+- uses strict state-dict loading, regenerating only deterministic positional buffers;
+- matches the official FlowEuler mask contract: first frame conditioned, generated
+  frames unconditioned;
+- exposes `flow_score` as an explicit input; and
+- requires two numerical ONNX-vs-PyTorch parity checks on CPU to pass.
+
+## Checkpoint and ONNX audit results (2026-12-26)
+
+**The corrected 720p audit passed on 2026-12-26.** The official inference
+contract uses `num_frames // 8 + 1` temporal latents, so a 17-frame output
+uses 3 temporal latent frames. The converter and audit now use that contract.
+
+The pinned official `hustvl/MobileI2V` checkpoint
+`hybrid_371.pth` (revision
+`290b2d0dfa93c65388b93e3f7591d7328b335e65`) was tested against the
+vendored converter on a GitHub Actions CPU runner. Run
+[52008725360](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52008725360)
+completed successfully:
+
+- Strict state-dict load passed: 196/196 trainable parameters loaded; only the
+  deterministic `pos_embed` buffer was regenerated for its expected shape.
+- CPU forward smoke test passed with latent shape `[1,128,3,23,40]`.
+- Output shape matched the input and all output values were finite.
+- ONNX export and ONNX structural validation passed.
+- Two ONNX Runtime CPU parity samples passed at the fixed 23×40 spatial grid:
+  maximum absolute errors were `1.06394e-05` and `6.19888e-06`.
+- Exported ONNX file size was `1059.95 MB` (about 1.06 GB).
+
+The workflow uploaded artifact
+[mobilei2v-checkpoint-audit](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52008725360/artifacts/17935387517)
+(artifact ID `17935387517`, SHA-256
+`d9c9b57c4a16caa296bfcca5cec6823f68e9762a038545089d5cb3c8a3251a8e`).
+It contains the machine-readable audit report and the 1.06 GB ONNX graph.
+
+This establishes numerical parity between the vendored PyTorch model and
+ONNX Runtime CPU for the tested fixed 3×23×40 transformer graph. It does **not**
+establish Android operator coverage, mobile memory fit, speed, thermal behavior,
+or on-device inference. The graph has static spatial dimensions; other
+resolutions require separate exports and independent validation.
+
+Automatic model downloads and the app's generation-ready state remain disabled:
+the VAE encoder/decoder pipeline and Android runtime are not yet implemented or
+validated.
