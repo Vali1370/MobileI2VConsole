@@ -35,7 +35,11 @@ HF_FILENAME = "hybrid_371.pth"
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--report", type=Path, default=Path("checkpoint-audit.json"))
+    parser.add_argument("--latent-height", type=int, default=23)
+    parser.add_argument("--latent-width", type=int, default=40)
     args = parser.parse_args()
+    if args.latent_height < 1 or args.latent_width < 1:
+        parser.error("latent height and width must be positive")
     args.report.parent.mkdir(parents=True, exist_ok=True)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -53,8 +57,8 @@ def main() -> int:
         "inference_contract": {
             "output_frames": 17,
             "temporal_latent_frames": 3,
-            "latent_height": 23,
-            "latent_width": 40,
+            "latent_height": args.latent_height,
+            "latent_width": args.latent_width,
             "onnx_spatial_shape_is_static": True,
         },
         "strict_load_passed": False,
@@ -81,18 +85,17 @@ def main() -> int:
         report["strict_load_passed"] = True
         logging.info("STRICT CHECKPOINT LOAD PASSED")
 
-        # Run the CPU forward pass with official weights at the fixed 720p
-        # padded latent grid (3x23x40), including first-frame conditioning,
-        # timestep and flow score.
+        # Run the CPU forward pass with official weights at the requested fixed
+        # latent grid, including first-frame conditioning, timestep and flow score.
         torch.set_num_threads(2)
         model.eval()
         wrapper = MobileditONNXWrapper(model).eval()
-        latent = torch.randn(1, 128, 3, 23, 40, dtype=torch.float32)
+        latent = torch.randn(1, 128, 3, args.latent_height, args.latent_width, dtype=torch.float32)
         text_emb = torch.randn(1, 1, 300, 896, dtype=torch.float32)
         timestep = torch.tensor([500], dtype=torch.long)
         flow_score = torch.tensor([2.0], dtype=torch.float32)
 
-        logging.info("Running bounded CPU forward smoke test (1x128x3x23x40)")
+        logging.info("Running bounded CPU forward smoke test (1x128x3x%dx%d)", args.latent_height, args.latent_width)
         with torch.inference_mode():
             output = wrapper(latent, text_emb, timestep, flow_score)
 
@@ -108,7 +111,7 @@ def main() -> int:
         report["forward_smoke_passed"] = True
         logging.info("CHECKPOINT LOAD AND FORWARD SMOKE TEST PASSED")
 
-        # Export the fixed 720p latent grid (3x23x40) and validate two
+        # Export the fixed latent grid and validate two
         # independent ONNX Runtime vs PyTorch parity samples. The graph is
         # resolution-specific because its rotary-position tensors are static.
         report["onnx_export_attempted"] = True
@@ -119,14 +122,14 @@ def main() -> int:
             torch.device("cpu"),
             torch.float32,
             False,
-            export_spatial_size=(23, 40),
+            export_spatial_size=(args.latent_height, args.latent_width),
         )
         report["onnx_export_passed"] = True
         report["onnx_file_size_bytes"] = onnx_path.stat().st_size
         report["onnx_file"] = str(onnx_path)
         report["result"] = (
             "Official checkpoint loaded strictly, passed a CPU forward smoke test at "
-            "the 3x23x40 latent grid, and exported a fixed-resolution ONNX graph with "
+            f"the 3x{args.latent_height}x{args.latent_width} latent grid, and exported a fixed-resolution ONNX graph with "
             "both ONNX Runtime parity samples passing. Android runtime remains untested."
         )
         logging.info("CHECKPOINT, FORWARD, ONNX EXPORT AND PARITY ALL PASSED")
