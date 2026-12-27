@@ -86,7 +86,18 @@ latent by its external `scale_factor=0.41407`. The LTX VAE's own
 `config.scaling_factor` is a separate setting and must not be substituted for
 the MobileI2V external scale.
 
-The first LTX encoder audit strictly loaded the pinned encoder and completed its CPU forward pass and ONNX export. ONNX Runtime then rejected negative axes emitted in some `Transpose.perm` attributes by PyTorch's `movedim()` export. The audit now normalizes those negative axes to equivalent non-negative indices before checking and loading the ONNX graph; the corrected CPU/ORT audit is being rerun.
+The corrected LTX encoder audit passed in GitHub Actions run
+[52081255198](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52081255198):
+
+- Pinned 1,676,798,532-byte checkpoint downloaded and SHA-256 verified.
+- Encoder-only state dict loaded strictly.
+- CPU forward passed for input `[1,3,1,256,256]`; posterior mean and log-variance both had shape `[1,128,1,8,8]`.
+- ONNX export and ONNX Runtime CPU parity passed on two samples.
+- Maximum absolute errors: mean `2.95e-06`; log-variance `1.34e-05`.
+- Exported encoder posterior graph size: 721,847,909 bytes (~722 MB).
+- Peak process RSS during the combined PyTorch/export/ORT audit: 3,488,080 KiB (~3.33 GiB). This is a CI process measurement, not a direct phone RAM estimate, but it reinforces the need for sequential model loading and explicit memory profiling.
+
+The exporter also normalizes negative `Transpose.perm` axes produced by PyTorch `movedim()` into equivalent non-negative axes before ONNX validation. The 256×256 result validates the encoder-only export path, not the production 736×1280 input or Android runtime.
 
 The Android export should expose posterior mean and log-variance as separate
 ONNX outputs. Sampling and the 0.41407 MobileI2V scale can then be applied in
