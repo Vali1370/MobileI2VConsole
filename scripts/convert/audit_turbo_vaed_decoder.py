@@ -42,14 +42,17 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def current_rss_kib() -> int | None:
+def memory_snapshot() -> dict[str, int | None]:
     status = Path("/proc/self/status")
+    snapshot: dict[str, int | None] = {"rss_kib": None, "hwm_kib": None}
     if not status.exists():
-        return None
+        return snapshot
     for line in status.read_text(encoding="utf-8").splitlines():
         if line.startswith("VmRSS:"):
-            return int(line.split()[1])
-    return None
+            snapshot["rss_kib"] = int(line.split()[1])
+        elif line.startswith("VmHWM:"):
+            snapshot["hwm_kib"] = int(line.split()[1])
+    return snapshot
 
 
 def load_decoder(config_path: Path, checkpoint_path: Path) -> TurboVAEDecoder:
@@ -141,7 +144,7 @@ def main() -> int:
         config_path = Path(__file__).with_name("models") / "turbo_vae.json"
         decoder = load_decoder(config_path, checkpoint_path)
         report["strict_decoder_load_passed"] = True
-        report["rss_after_strict_load_kib"] = current_rss_kib()
+        report["rss_after_strict_load"] = memory_snapshot()
 
         generator = torch.Generator(device="cpu").manual_seed(52027)
         sample = torch.randn(
@@ -158,7 +161,7 @@ def main() -> int:
         if not torch.isfinite(reference).all():
             raise RuntimeError("Decoder output contains NaN or Inf")
         report["forward_passed"] = True
-        report["rss_after_forward_kib"] = current_rss_kib()
+        report["rss_after_forward"] = memory_snapshot()
         report["video_shape"] = list(reference.shape)
         report["video_dtype"] = str(reference.dtype)
         report["video_range"] = [float(reference.min()), float(reference.max())]
@@ -167,7 +170,7 @@ def main() -> int:
         # tracing and exporting to avoid retaining an unnecessary 600+ MB tensor.
         del reference
         gc.collect()
-        report["rss_before_onnx_export_kib"] = current_rss_kib()
+        report["rss_before_onnx_export"] = memory_snapshot()
         logging.info(
             "Exporting Turbo-VAED decoder: latent=%s -> video=%s",
             report["latent_input_shape"], expected,
@@ -185,15 +188,25 @@ def main() -> int:
         report["normalized_negative_transpose_axes"] = normalize_transpose_axes(args.onnx)
         report["onnx_export_passed"] = True
         report["onnx_size_bytes"] = args.onnx.stat().st_size
-        report["rss_after_onnx_export_kib"] = current_rss_kib()
+        report["rss_after_onnx_export"] = memory_snapshot()
 
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
         options.inter_op_num_threads = 1
+        options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        options.enable_cpu_mem_arena = False
+        options.enable_mem_pattern = False
+        report["ort_session_options"] = {
+            "intra_op_num_threads": 2,
+            "inter_op_num_threads": 1,
+            "execution_mode": "ORT_SEQUENTIAL",
+            "enable_cpu_mem_arena": False,
+            "enable_mem_pattern": False,
+        }
         session = ort.InferenceSession(
             str(args.onnx), sess_options=options, providers=["CPUExecutionProvider"]
         )
-        report["rss_after_ort_session_kib"] = current_rss_kib()
+        report["rss_after_ort_session"] = memory_snapshot()
         parity = []
         for seed in (52028, 52029):
             g = torch.Generator(device="cpu").manual_seed(seed)
@@ -206,16 +219,31 @@ def main() -> int:
             actual_video = session.run(["video"], {"latents": latent.numpy()})[0]
             if actual_video.shape != expected_video.shape or not np.isfinite(actual_video).all():
                 raise RuntimeError("Invalid ONNX decoder output shape or values")
-            max_abs = float(np.max(np.abs(actual_video - expected_video)))
-            parity.append({"seed": seed, "max_abs_error": max_abs})
-            if not np.allclose(actual_video, expected_video, rtol=2e-3, atol=2e-3):
-                raise RuntimeError(
-                    f"ONNX/PyTorch decoder parity failed for seed {seed}: "
-                    f"max_abs_error={max_abs:.6g}"
+            # Compare in chunks to avoid allocating another full 600+ MB
+            # temporary difference tensor for the 17-frame 720p output.
+            actual_flat = actual_video.reshape(-1)
+            expected_flat = expected_video.reshape(-1)
+            max_abs = 0.0
+            for offset in range(0, actual_flat.size, 1_000_000):
+                end = min(offset + 1_000_000, actual_flat.size)
+                difference = np.abs(actual_flat[offset:end] - expected_flat[offset:end])
+                max_abs = max(max_abs, float(difference.max()))
+                within_tolerance = np.allclose(
+                    actual_flat[offset:end], expected_flat[offset:end],
+                    rtol=2e-3, atol=2e-3
                 )
+                del difference
+                if not within_tolerance:
+                    raise RuntimeError(
+                        f"ONNX/PyTorch decoder parity failed for seed {seed}; "
+                        f"max_abs_error_so_far={max_abs:.6g}"
+                    )
+            parity.append({"seed": seed, "max_abs_error": max_abs})
+            del actual_video, expected_video, actual_flat, expected_flat, latent
+            gc.collect()
         report["onnx_parity_passed"] = True
         report["parity_samples"] = parity
-        report["rss_after_ort_parity_kib"] = current_rss_kib()
+        report["rss_after_ort_parity"] = memory_snapshot()
         is_production = (
             args.frames == 17 and args.latent_height == 23 and args.latent_width == 40
         )
