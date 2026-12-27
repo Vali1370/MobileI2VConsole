@@ -235,6 +235,11 @@ establish Android operator coverage, mobile memory fit, speed, thermal behavior,
 or on-device inference. The graph has static spatial dimensions; other
 resolutions require separate exports and independent validation.
 
+The three ONNX components are audited independently. Their ONNX graphs and
+machine-readable reports are retained as separate GitHub Actions artifacts. An
+audit-only bundle with a SHA-256 manifest is being assembled; it is for manual
+inspection/testing and is not an app-ready release.
+
 Automatic model downloads and the app's generation-ready state remain disabled:
-the VAE encoder/decoder pipeline and Android runtime are not yet implemented or
-validated.
+the three components are not yet integrated into a complete sampling/encoding/
+decoding pipeline, and Android runtime/device inference remains unverified.
