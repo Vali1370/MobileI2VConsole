@@ -86,7 +86,7 @@ latent by its external `scale_factor=0.41407`. The LTX VAE's own
 `config.scaling_factor` is a separate setting and must not be substituted for
 the MobileI2V external scale.
 
-The encoder audit uses the Diffusers constructor defaults for optional config fields that are omitted from the pinned 501-byte VAE config. A fresh CPU/ONNX audit is being rerun after correcting this config handling.
+The first LTX encoder audit strictly loaded the pinned encoder and completed its CPU forward pass and ONNX export. ONNX Runtime then rejected negative axes emitted in some `Transpose.perm` attributes by PyTorch's `movedim()` export. The audit now normalizes those negative axes to equivalent non-negative indices before checking and loading the ONNX graph; the corrected CPU/ORT audit is being rerun.
 
 The Android export should expose posterior mean and log-variance as separate
 ONNX outputs. Sampling and the 0.41407 MobileI2V scale can then be applied in
