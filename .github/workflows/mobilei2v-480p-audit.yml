@@ -96,7 +96,7 @@ jobs:
       - name: Audit Turbo decoder at 17 frames and 15x27 latents
         run: |
           python scripts/convert/audit_turbo_vaed_decoder.py \
-            --frames 17 --latent-height 15 --latent-width 27 \
+            --frames 17 --latent-height 15 --latent-width 27 --visible-width 854 \
             --report decoder-480p-audit.json \
             --onnx turbo_vaed_decoder_480p.onnx
       - name: Upload decoder report and ONNX
