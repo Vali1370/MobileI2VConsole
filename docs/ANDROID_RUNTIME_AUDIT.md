@@ -260,3 +260,38 @@ This is an audit-only model bundle, not an app-ready release. The manifest
 explicitly records that Android session inference, Poco F4 execution, and the
 complete end-to-end pipeline have not yet passed. Do not enable automatic
 downloads or mark the app generation-ready based on this bundle alone.
+
+
+## 480p compatibility profile (2026-12-27)
+
+A separate fixed-shape 480p audit profile has been added; it does not replace
+or rewrite the validated 720p results above. The proposed visible output is
+854×480. To satisfy the VAE's 32× spatial factor, the current audit profile
+uses a padded working canvas of 864×480, with a right-side crop to 854 pixels
+after decoding.
+
+The exact component shapes being tested are:
+
+- LTX encoder input: `[1,3,1,480,864]`; posterior mean/logvar:
+  `[1,128,1,15,27]`.
+- MobileI2V transformer input/output: `[1,128,3,15,27]` for a 17-frame
+  video. The transformer graph is exported statically for this spatial grid.
+- Turbo decoder input: `[1,128,3,15,27]`; decoded tensor:
+  `[1,3,17,480,864]`; visible crop:
+  `[1,3,17,480,854]`.
+
+The new workflow
+[MobileI2V 480p Compatibility Audit](https://github.com/Vali1370/MobileI2VConsole/actions/workflows/mobilei2v-480p-audit.yml)
+runs strict checkpoint loading, PyTorch forward checks, fixed-shape ONNX
+exports, ONNX structural checks, and two CPU ONNX Runtime parity samples for
+each component. The decoder audit also checks the requested 854-pixel
+right-cropped tensor shape.
+
+**These shapes are a test target, not a passed result.** The 480p audit must
+complete successfully before calling this profile component-validated.
+The 854×480 preprocessing/padding convention and the full host-side sampling
+pipeline still require integration tests. Even if all three component audits
+pass, their multi-gigabyte weights and runtime buffers may exceed the Poco
+F4's 6 GB RAM; reduced spatial activations do not shrink model weights in
+proportion. Android ARM64 session execution and a complete on-device
+generation remain separate release gates.
