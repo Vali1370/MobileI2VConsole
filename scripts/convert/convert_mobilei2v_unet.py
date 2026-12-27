@@ -310,6 +310,39 @@ def export_to_onnx(
             sample_index, export_height, export_width, max_abs,
         )
 
+    # The current vendored Mobiledit block implementations accept a text
+    # embedding argument but do not read it in either SanaBlock_cross or
+    # SanaBlock_vanila. Confirm that this checkpoint/export path is therefore
+    # invariant to the supplied text features instead of implying prompt control.
+    alternate_generator = torch.Generator(device=device).manual_seed(2028)
+    alternate_text_emb = torch.randn(
+        1, 1, 300, 896,
+        generator=alternate_generator,
+        device=device,
+        dtype=torch_dtype,
+    )
+    with torch.no_grad():
+        alternate_reference = wrapper(
+            latent_verify, alternate_text_emb, timestep_verify, flow_score_verify
+        ).detach().float().cpu().numpy()
+
+    text_invariance_error = float(np.max(np.abs(reference - alternate_reference)))
+    if not np.allclose(reference, alternate_reference, rtol=0.0, atol=1e-7):
+        raise RuntimeError(
+            "Unexpected text dependence detected in the vendored transformer; "
+            f"max_abs_error={text_invariance_error:.6g}. Re-audit before export."
+        )
+    logger.info(
+        "Text-conditioning audit: output is invariant to alternate text embeddings "
+        "(max_abs_error=%.6g); do not expose prompt/CFG as effective controls.",
+        text_invariance_error,
+    )
+
+    logger.info(
+        "ONNX graph input names: %s",
+        sorted(item.name for item in session.get_inputs()),
+    )
+
     return str(onnx_path)
 
 
