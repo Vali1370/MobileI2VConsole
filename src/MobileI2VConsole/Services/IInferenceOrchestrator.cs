@@ -8,8 +8,9 @@ namespace MobileI2VConsole.Services;
 public interface IInferenceOrchestrator
 {
     /// <summary>
-    /// Runs the full pipeline: load models → encode image → encode text →
-    /// UNet denoising (2-step) → VAE decode → return raw frames.
+    /// Runs the fixed 480p pipeline: LTX posterior encode → 30-step FlowEuler
+    /// MobileI2V denoising → Turbo-VAED decode → return 17 raw RGBA frames.
+    /// The runtime loads and unloads each ONNX session sequentially.
     /// </summary>
     /// <param name="request">Generation parameters.</param>
     /// <param name="progress">Progress reporter for UI updates.</param>
