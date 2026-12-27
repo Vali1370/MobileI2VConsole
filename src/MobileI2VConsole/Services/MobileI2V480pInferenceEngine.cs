@@ -73,6 +73,10 @@ public sealed class MobileI2V480pInferenceEngine
 
                 var posterior = await Task.Run(() => RunEncoder(encoder, image), ct);
                 referenceLatent = SamplePosterior(posterior.Mean, posterior.LogVariance);
+                // Drop full-resolution input and posterior tensors before the
+                // much larger transformer session is created.
+                image = Array.Empty<float>();
+                posterior = (Array.Empty<float>(), Array.Empty<float>());
             }
             finally
             {
