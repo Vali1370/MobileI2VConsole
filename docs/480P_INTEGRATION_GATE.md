@@ -1,0 +1,78 @@
+# 480p Integration Gate and Sampler Compatibility Findings
+
+Date: 2026-12-27  
+Repository: `Vali1370/MobileI2VConsole`  
+Branch: `fix/strict-mobilei2v-checkpoint-validation`
+
+## Status
+
+The three 480p components have passed independent CPU checkpoint/forward/export/ONNX Runtime parity audits. This is **not** an end-to-end inference validation. The Android app must remain fail-closed: do not enable model downloads, mark models ready, or expose a successful generation state until the integration gates below pass.
+
+## Reproducible 480p component results
+
+Workflow: [run 52094538523](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52094538523)
+
+| Component | Fixed input/output contract | ONNX bytes | CPU parity |
+|---|---|---:|---|
+| LTX encoder | input [1,3,1,480,864]; mean/logvar [1,128,1,15,27] | 721,847,909 | Passed, two samples |
+| MobileI2V transformer | [1,128,3,15,27] -> [1,128,3,15,27] | 1,082,952,772 | Passed, two samples |
+| Turbo decoder | [1,128,3,15,27] -> [1,3,17,480,864], then crop to [1,3,17,480,854] | 167,811,745 | Passed, two samples |
+
+Pinned source checkpoints:
+- Transformer: `hustvl/MobileI2V@290b2d0dfa93c65388b93e3f7591d7328b335e65/hybrid_371.pth`, 1,074,370,038 bytes.
+- Encoder: `Lightricks/LTX-Video@05be24f065a268e3b7881b63a114dbf52ce68fd1/vae/diffusion_pytorch_model.safetensors`, SHA-256 `265ca87cb5dff5e37f924286e957324e282fe7710a952a7dafc0df43883e2010`.
+- Decoder: `hustvl/Turbo-VAED@5c6007198f612fee2a8ae33973fd539ce488520/Turbo-VAED-LTX.pth`, SHA-256 `9d570c27e257bf38dd464839335a228893e0a337d518772abb39044c4092a64d`.
+
+Compact report artifacts from run 52094538523:
+- Transformer report: artifact 17970277517.
+- Encoder report: artifact 17970023698.
+- Decoder report: artifact 17969299109.
+
+Observed process high-water marks during the CI export audits:
+- Transformer: 5,099,052 KiB (~4.86 GiB).
+- Encoder: 4,374,532 KiB (~4.17 GiB).
+- Decoder: 5,303,412 KiB (~5.06 GiB).
+
+These high-water marks include model loading/export and are **not** Android runtime measurements. They reinforce that 6 GB device feasibility cannot be inferred from CPU parity. ONNX graph file sizes are dominated by weights; 480p reduces activation dimensions but does not shrink the checkpoint weights.
+
+## Critical sampler provenance mismatch
+
+Do not copy the iOS two-step schedule into the current ONNX app without proving that the checkpoint/export path is the same.
+
+Two distinct upstream inference paths are present:
+
+1. **Base checkpoint path** — the upstream root README's original inference command uses `hybrid_371.pth`, `scripts/inference_i2v.py`, and `diffusion/flow_euler_sampler.py`. The sampler uses Diffusers `FlowMatchEulerDiscreteScheduler(shift=3.0)`, a configurable inference-step count (the script defaults `flow_euler` to 30 steps), classifier-free guidance with unconditional and conditional prompt embeddings, the reference-image latent, token-wise first-frame conditioning mask, and `flow_score`. The official example passes `--flow_score=2.0`.
+
+2. **Distilled iOS deployment path** — the upstream iOS `VideoPipeline.swift` uses exactly two steps with timesteps [1000,760] and sigmas [1,0.76,0]. Its update is `sample + prediction * (sigma_next - sigma_current)`, followed by restoring the reference first frame. The matching Core ML exporter loads a Diffusers-format transformer directory (`config.json` plus `diffusion_pytorch_model.safetensors`) with strict state-dict matching. That is not the same documented input artifact as the base `hybrid_371.pth` checkpoint.
+
+Therefore the iOS two-step schedule is **not yet proven compatible** with the ONNX graph exported from `hybrid_371.pth`. Likewise, the current 480p transformer audit's single bounded forward/parity check proves graph consistency, not sampler equivalence or video-generation quality. Before implementing the sampler, pin the exact checkpoint lineage and reproduce a reference latent trajectory against the corresponding upstream PyTorch implementation.
+
+Upstream references (revision `0063740743d06a60796242e650d7df8ba0a1b920`):
+- `scripts/inference_i2v.py`
+- `diffusion/flow_euler_sampler.py`
+- `deployment/ios/MobileI2V/VideoPipeline.swift`
+- `deployment/coreml/export.py`
+
+## Current Android app integration blockers
+
+The existing `InferenceOrchestrator.cs` is still a prototype and is not compatible with the audited graph contracts:
+- It hardcodes a 512x512 encoder input and 64x64 latent dimensions.
+- It assumes four model files including a Qwen ONNX encoder, while the audited three-graph bundle is encoder, transformer, and decoder.
+- It repeats a single latent into 17 temporal latent frames; the verified contract is 3 temporal latents for 17 decoded RGB frames.
+- It uses an unverified DDIM-like update rather than either proven upstream sampler path.
+- It assumes tensor input/output names that have not been matched to the actual exported ONNX metadata.
+- Its decoder output assumptions are not the audited NCTHW [1,3,17,480,864] contract, and the 854-pixel right crop is not integrated.
+- The current VAE encoder graph exposes posterior mean and log-variance; host-side posterior sampling and MobileI2V scaling must be explicitly specified and validated before decoder handoff.
+
+`ModelManagerService.AndroidModelBundleVerified` must stay false. The current fail-closed behavior is intentional and must not be weakened.
+
+## Next release gates
+
+1. Establish which exact transformer checkpoint is the intended Android deployment target: base `hybrid_371.pth` or the separate distilled Diffusers-format checkpoint used by the iOS exporter.
+2. For that exact checkpoint, reproduce the upstream sampler's full deterministic latent trajectory on CPU with fixed seed, image latent, timestep schedule, flow score, conditioning mask, and (where applicable) text/CFG inputs.
+3. Export/validate all component input/output names, dtypes, shapes, and normalization/scaling conventions from machine-readable ONNX metadata.
+4. Implement a host-side 480p pipeline with padded 864x480 image preparation, [1,128,1,15,27] posterior handling, [1,128,3,15,27] denoising, decoder [1,3,17,480,864], and a right crop to 854x480. Add unit tests for every layout conversion and crop.
+5. Add an Android emulator test for a tiny ONNX session, then a separate ARM64 test for each real graph. A tiny smoke graph is not evidence that the large model graphs fit or execute.
+6. Profile each real graph on the Poco F4, including peak RAM, sequential session disposal, runtime, thermal behavior, and a complete 17-frame generation. If the peak exceeds safe available memory, stop and evaluate quantization/architecture changes rather than risking app crashes.
+
+Until these gates pass, the APK is a UI/runtime smoke build, not a functional offline image-to-video generator.
