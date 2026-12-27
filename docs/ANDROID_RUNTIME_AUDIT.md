@@ -124,42 +124,38 @@ The converter branch now:
 
 ## Checkpoint and ONNX audit results (2026-12-26)
 
-**Important correction:** the first successful audit exported and compared a 17-latent-frame graph. The official inference script constructs `z` with `num_frames // 8 + 1`, so a 17-frame output uses 3 temporal latents. The 17-latent export was therefore not the correct end-to-end temporal contract. The converter and audit have now been changed to use 3 temporal latents, and a fresh CI audit is required before treating ONNX parity as validated for the official pipeline.
+**The corrected 720p audit passed on 2026-12-26.** The official inference
+contract uses `num_frames // 8 + 1` temporal latents, so a 17-frame output
+uses 3 temporal latent frames. The converter and audit now use that contract.
 
 The pinned official `hustvl/MobileI2V` checkpoint
 `hybrid_371.pth` (revision
-`290b2d0dfa93c65388b93e3f7591d7328b335e65`) has now been tested against the
-vendored converter on a GitHub Actions CPU runner:
+`290b2d0dfa93c65388b93e3f7591d7328b335e65`) was tested against the
+vendored converter on a GitHub Actions CPU runner. Run
+[52008725360](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52008725360)
+completed successfully:
 
 - Strict state-dict load passed: 196/196 trainable parameters loaded; only the
   deterministic `pos_embed` buffer was regenerated for its expected shape.
-- The initial bounded PyTorch forward smoke test passed at `[1,128,17,8,8]`, but this was later identified as the wrong temporal length for a 17-frame output clip. The corrected audit now uses `[1,128,3,8,8]`.
-- ONNX export passed, and ONNX structural validation passed.
-- After switching to the correct 3-latent contract and static-shape export, two ONNX Runtime CPU parity samples passed at 8×8 (max absolute errors 5.24521e-06 and 4.76837e-06). This validates the 3-latent small-grid graph, not the 23×40 target.
-- Exported ONNX file size was approximately 1.03 GB.
+- CPU forward smoke test passed with latent shape `[1,128,3,23,40]`.
+- Output shape matched the input and all output values were finite.
+- ONNX export and ONNX structural validation passed.
+- Two ONNX Runtime CPU parity samples passed at the fixed 23×40 spatial grid:
+  maximum absolute errors were `1.06394e-05` and `6.19888e-06`.
+- Exported ONNX file size was `1059.95 MB` (about 1.06 GB).
 
-The completed run establishes that the checkpoint can be strictly loaded by this
-vendored model and that an ONNX graph can be exported and compared numerically at
-the earlier 17-latent shape. It does **not** yet establish parity for the correct
-3-latent inference contract, production 23×40 behavior, full 736×1280 image/video
-processing, Android operator coverage, memory fit, speed, thermal behavior, or
-on-device inference.
+The workflow uploaded artifact
+[mobilei2v-checkpoint-audit](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52008725360/artifacts/17935387517)
+(artifact ID `17935387517`, SHA-256
+`d9c9b57c4a16caa296bfcca5cec6823f68e9762a038545089d5cb3c8a3251a8e`).
+It contains the machine-readable audit report and the 1.06 GB ONNX graph.
 
-The exporter emitted PyTorch tracer warnings where shape-derived Python values
-are converted to booleans or integers. A 10×12 parity test exposed that rotary
-position tensors are fixed to the export example, so dynamic spatial dimensions
-are not claimed. A second issue appeared on the real 23×40 aspect ratio: the
-vendored RoPE helper inferred a near-square grid from the token count (930
-positions) instead of using the actual 23×40 grid (920 positions). The helper
-now uses the exact H/W already supplied by the model forward path and rejects
-inconsistent token counts. The corrected audit exports and tests a static
-3×23×40 graph, matching the 720p padded latent grid. Other resolutions will
-require separate exports and independent validation.
+This establishes numerical parity between the vendored PyTorch model and
+ONNX Runtime CPU for the tested fixed 3×23×40 transformer graph. It does **not**
+establish Android operator coverage, mobile memory fit, speed, thermal behavior,
+or on-device inference. The graph has static spatial dimensions; other
+resolutions require separate exports and independent validation.
 
-The earlier audit artifacts contain the JSON report and ONNX files for the
-17-latent and 3-latent/8×8 test graphs; neither is the 3×23×40 target graph.
-A new fixed 3×23×40 graph with the corrected RoPE aspect-ratio handling is
-pending CI. Automatic model downloads and the app's
-generation-ready state remain disabled:
+Automatic model downloads and the app's generation-ready state remain disabled:
 the VAE encoder/decoder pipeline and Android runtime are not yet implemented or
 validated.
