@@ -1,0 +1,111 @@
+name: MobileI2V 480p Compatibility Audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fix/strict-mobilei2v-checkpoint-validation
+    paths:
+      - "scripts/convert/audit_mobilei2v_checkpoint.py"
+      - "scripts/convert/audit_ltx_vae_encoder.py"
+      - "scripts/convert/audit_turbo_vaed_decoder.py"
+      - "scripts/convert/models/mobiledit.py"
+      - "scripts/convert/models/turbo_vaed_decoder.py"
+      - "scripts/convert/models/turbo_vae.json"
+      - ".github/workflows/mobilei2v-480p-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  transformer-480p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install CPU audit dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.20.1 huggingface-hub==0.27.1 einops==0.8.0
+      - name: Audit transformer at 480p latent grid
+        run: |
+          python scripts/convert/audit_mobilei2v_checkpoint.py \
+            --latent-height 15 --latent-width 27 \
+            --report transformer-480p-audit.json
+      - name: Upload transformer report and ONNX
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilei2v-transformer-480p-audit
+          path: |
+            transformer-480p-audit.json
+            mobilei2v_unet.onnx
+          if-no-files-found: warn
+          retention-days: 14
+
+  encoder-480p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install CPU audit dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install diffusers==0.35.2 huggingface-hub==0.35.3 hf-xet==1.1.10 safetensors==0.6.2 accelerate==1.1.0 numpy==1.26.4 onnx==1.17.0 onnxruntime==1.20.1
+      - name: Audit LTX encoder at 480x864 padded input
+        run: |
+          python scripts/convert/audit_ltx_vae_encoder.py \
+            --height 480 --width 864 \
+            --report encoder-480p-audit.json \
+            --onnx ltx_vae_encoder_480p.onnx
+      - name: Upload encoder report and ONNX
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilei2v-encoder-480p-audit
+          path: |
+            encoder-480p-audit.json
+            ltx_vae_encoder_480p.onnx
+          if-no-files-found: warn
+          retention-days: 14
+
+  decoder-480p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install CPU audit dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install diffusers==0.35.2 huggingface-hub==0.35.3 hf-xet==1.1.10 accelerate==1.1.0 numpy==1.26.4 onnx==1.17.0 onnxruntime==1.20.1
+      - name: Audit Turbo decoder at 17 frames and 15x27 latents
+        run: |
+          python scripts/convert/audit_turbo_vaed_decoder.py \
+            --frames 17 --latent-height 15 --latent-width 27 \
+            --report decoder-480p-audit.json \
+            --onnx turbo_vaed_decoder_480p.onnx
+      - name: Upload decoder report and ONNX
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilei2v-decoder-480p-audit
+          path: |
+            decoder-480p-audit.json
+            turbo_vaed_decoder_480p.onnx
+          if-no-files-found: warn
+          retention-days: 14
