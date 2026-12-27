@@ -61,6 +61,7 @@ The existing `InferenceOrchestrator.cs` is still a prototype and is not compatib
 - It repeats a single latent into 17 temporal latent frames; the verified contract is 3 temporal latents for 17 decoded RGB frames.
 - It uses an unverified DDIM-like update rather than either proven upstream sampler path.
 - It assumes tensor input/output names that have not been matched to the actual exported ONNX metadata.
+- It currently builds the denoiser timestep as an int64 tensor; the corrected FlowEuler ONNX graph must receive float32 scheduler timesteps.
 - Its decoder output assumptions are not the audited NCTHW [1,3,17,480,864] contract, and the 854-pixel right crop is not integrated.
 - The VAE encoder graph exposes posterior mean and log-variance. The upstream `vae_encode` path samples the LTX posterior and multiplies the sampled latent by the VAE scaling factor (0.41407 for the pinned model). The upstream `vae_decode` path divides transformer latents by that same factor before decoder inference. Therefore the host must implement `z_ref = (mean + exp(0.5 * logvar) * epsilon) * 0.41407` and `decoder_input = denoised_latents / 0.41407`; omitting either scale changes the model's latent distribution. The raw Turbo-VAED ONNX graph does not itself apply this external scale.
 
