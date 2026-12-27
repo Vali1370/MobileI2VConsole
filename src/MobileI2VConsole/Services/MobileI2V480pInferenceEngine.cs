@@ -30,7 +30,11 @@ public sealed class MobileI2V480pInferenceEngine
     public const string DecoderModel = "turbo_vaed_decoder_480p.onnx";
 
     private readonly IModelManager _modelManager;
-    private readonly SemaphoreSlim _generationGate = new(1, 1);
+
+    // The model manager owns one session per graph. Serialize generations
+    // across engine instances as well, so two UI/service instances cannot
+    // race to load or unload the same large ONNX session.
+    private static readonly SemaphoreSlim GenerationGate = new(1, 1);
 
     public MobileI2V480pInferenceEngine(IModelManager modelManager)
     {
@@ -54,7 +58,7 @@ public sealed class MobileI2V480pInferenceEngine
             throw new ArgumentOutOfRangeException(nameof(diffusionSteps),
                 "The audited MobileI2V 480p profile uses exactly 30 FlowEuler steps.");
 
-        await _generationGate.WaitAsync(ct);
+        await GenerationGate.WaitAsync(ct);
         try
         {
             ct.ThrowIfCancellationRequested();
@@ -151,7 +155,7 @@ public sealed class MobileI2V480pInferenceEngine
             await _modelManager.UnloadModelAsync(DecoderModel);
             await _modelManager.UnloadModelAsync(TransformerModel);
             await _modelManager.UnloadModelAsync(EncoderModel);
-            _generationGate.Release();
+            GenerationGate.Release();
         }
     }
 
