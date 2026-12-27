@@ -111,6 +111,28 @@ def main() -> int:
         report["forward_smoke_passed"] = True
         logging.info("CHECKPOINT LOAD AND FORWARD SMOKE TEST PASSED")
 
+        # Verify whether this exact vendored checkpoint path responds to text.
+        # The current SanaBlock_cross/vanila implementations accept y but do
+        # not read it; the report must make this limitation explicit.
+        alternate_text = torch.randn(
+            1, 1, 300, 896, dtype=torch.float32, generator=torch.Generator().manual_seed(2028)
+        )
+        with torch.inference_mode():
+            alternate_output = wrapper(latent, alternate_text, timestep, flow_score)
+        text_invariance_error = float((output - alternate_output).abs().max().item())
+        report["text_conditioning_invariant"] = text_invariance_error <= 1e-7
+        report["text_invariance_max_abs_error"] = text_invariance_error
+        if not report["text_conditioning_invariant"]:
+            raise RuntimeError(
+                "Unexpected text dependence detected; re-audit model architecture "
+                f"(max_abs_error={text_invariance_error:.6g})"
+            )
+        logging.info(
+            "TEXT CONDITIONING AUDIT: invariant to alternate text embeddings "
+            "(max_abs_error=%.6g); prompt/CFG are not effective controls",
+            text_invariance_error,
+        )
+
         # Export the fixed latent grid and validate two
         # independent ONNX Runtime vs PyTorch parity samples. The graph is
         # resolution-specific because its rotary-position tensors are static.
