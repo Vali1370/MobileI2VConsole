@@ -11,11 +11,11 @@ public record GenerationRequest
     /// <summary>Optional text prompt to guide generation.</summary>
     public string? Prompt { get; init; }
 
-    /// <summary>Output video width in pixels (default 1280 for 720p).</summary>
-    public int Width { get; init; } = 1280;
+    /// <summary>Output visible video width in pixels (default 854 for 480p).</summary>
+    public int Width { get; init; } = 854;
 
-    /// <summary>Output video height in pixels (default 720 for 720p).</summary>
-    public int Height { get; init; } = 720;
+    /// <summary>Output visible video height in pixels (default 480 for 480p).</summary>
+    public int Height { get; init; } = 480;
 
     /// <summary>Number of frames to generate (default 17, model native).</summary>
     public int FrameCount { get; init; } = 17;
@@ -23,6 +23,6 @@ public record GenerationRequest
     /// <summary>Target frames per second (default 17).</summary>
     public int Fps { get; init; } = 17;
 
-    /// <summary>Number of diffusion steps (1 or 2, default 2 for quality).</summary>
-    public int DiffusionSteps { get; init; } = 2;
+    /// <summary>Number of FlowEuler scheduler steps (default 30).</summary>
+    public int DiffusionSteps { get; init; } = 30;
 }
