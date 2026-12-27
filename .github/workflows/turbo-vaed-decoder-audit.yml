@@ -44,9 +44,9 @@ jobs:
       - name: Run pinned Turbo-VAED-LTX decoder audit
         run: |
           python scripts/convert/audit_turbo_vaed_decoder.py \
-            --frames 1 \
-            --latent-height 8 \
-            --latent-width 8 \
+            --frames 17 \
+            --latent-height 23 \
+            --latent-width 40 \
             --report turbo-vaed-decoder-audit.json \
             --onnx turbo_vaed_decoder.onnx
 
