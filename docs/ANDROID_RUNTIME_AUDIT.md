@@ -79,11 +79,18 @@ Sources:
 
 ## Android runtime options
 
-- **ONNX Runtime:** a possible Android route only after producing actual ONNX exports and validating their operators, input/output names, shapes, dtypes, and numerical agreement. Start with CPU/XNNPACK; accelerator behavior is device- and model-specific.
-- **ExecuTorch:** an alternative PyTorch export/runtime route with Android AAR integration and XNNPACK, Vulkan, and Qualcomm backends. It would require a separately validated `.pte` export and Android integration; changing the runtime dependency alone does not convert the model.
-- **Qualcomm QNN:** do not assume support on every Snapdragon device. The current ExecuTorch Qualcomm chipset enum does not list SM8250, and the guide's verified Android examples are SM8450 and SM8550. Therefore QNN is not a supported target for the Poco F4's Snapdragon 870 in the current documented configuration; do not plan around QNN acceleration.
+- **ONNX Runtime with .NET MAUI:** this is the preferred first route, and the app already references `Microsoft.ML.OnnxRuntime` 1.27.0. The official ONNX Runtime mobile guide explicitly lists `Microsoft.ML.OnnxRuntime` and `Microsoft.ML.OnnxRuntime.Managed` for Android/iOS C# MAUI/Xamarin apps. A separate Java/C++ bridge is therefore not inherently required. The exact ARM64 native-library packaging and a real Android `InferenceSession` load still need CI/device verification.
+- **Execution provider:** begin with the default CPU provider. Android also offers XNNPACK and NNAPI, but they must be explicitly configured and performance is model/device specific. The transformer graph is not quantized, so XNNPACK is a sensible later experiment after CPU correctness. Do not silently treat an EP fallback as acceleration.
+- **ExecuTorch:** retain as an alternative only if ONNX operator coverage or mobile memory/performance proves inadequate. It requires its own validated `.pte` export and Android integration; changing the runtime dependency does not convert the model.
+- **Qualcomm QNN:** do not assume support on every Snapdragon device. The current documented ExecuTorch Qualcomm target set does not include the Poco F4's SM8250/Snapdragon 870; do not plan around QNN acceleration without a verified backend/device test.
 
-Neither route is implemented or validated by this audit.
+Official references:
+- ONNX Runtime mobile guide (MAUI/Xamarin C# package guidance and CPU/XNNPACK/NNAPI options): https://onnxruntime.ai/docs/tutorials/mobile/
+- Android package and custom-build guidance: https://onnxruntime.ai/docs/install/
+- Android NNAPI provider: https://onnxruntime.ai/docs/execution-providers/NNAPI-ExecutionProvider.html
+- Android XNNPACK provider: https://onnxruntime.ai/docs/execution-providers/Xnnpack-ExecutionProvider.html
+
+The .NET package is already referenced by the app, but Android native packaging, ARM64 session creation, and inference on the actual 1.06 GB transformer graph are not yet verified.
 
 ## Poco F4 feasibility and export strategy
 
