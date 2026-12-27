@@ -53,6 +53,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ltx-vae-encoder-audit
-          path: ltx-vae-encoder-audit.json
+          path: |
+            ltx-vae-encoder-audit.json
+            ltx_vae_encoder_posterior.onnx
           if-no-files-found: warn
           retention-days: 14
