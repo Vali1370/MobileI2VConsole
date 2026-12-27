@@ -109,3 +109,8 @@ The decoder's random-latent smoke output ranged from approximately -1.886 to 1.6
 ## Confirmed LTX latent scaling convention
 
 The pinned upstream `diffusion/model/builder.py` `vae_encode` branch for the LTX/video VAE samples `latent_dist.sample()` and multiplies by `vae.config.scaling_factor`, falling back to `0.41407`. Its matching `vae_decode` branch divides the transformer latents by the same scaling factor before decoding. The audited encoder ONNX exports raw posterior `mean` and `logvar`; the audited Turbo-VAED decoder ONNX exports the decoder network without the host-side scaling wrapper. Therefore the Android host must explicitly sample and scale the encoder posterior, then unscale the transformer output before decoder inference. This convention is from the pinned upstream inference implementation, not inferred from tensor dimensions.
+
+
+## Emulator host dependency fix
+
+The next explicit emulator launch in [run 52101423208](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52101423208) got past AVD creation but QEMU exited immediately because `libpulse.so.0` was missing on the Ubuntu runner. The ARM64 APK build succeeded in that run; the emulator never reached APK installation. Commit `4def4f40e9fff3b87eda64de821dc3a9f4dae60b` adds `libpulse0` installation and an `ldd` check for unresolved QEMU libraries. A follow-up build/emulator run [52101853228](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52101853228) has successfully published both ARM64 and x64 APKs; the host-library installation/boot stage is in progress at the time of this update. No Android ONNX Runtime session result exists yet.
