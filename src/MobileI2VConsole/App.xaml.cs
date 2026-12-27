@@ -1,3 +1,5 @@
+using System.Threading.Tasks;
+
 namespace MobileI2VConsole;
 
 public partial class App : Application
