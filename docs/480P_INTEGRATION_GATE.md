@@ -76,3 +76,10 @@ The existing `InferenceOrchestrator.cs` is still a prototype and is not compatib
 6. Profile each real graph on the Poco F4, including peak RAM, sequential session disposal, runtime, thermal behavior, and a complete 17-frame generation. If the peak exceeds safe available memory, stop and evaluate quantization/architecture changes rather than risking app crashes.
 
 Until these gates pass, the APK is a UI/runtime smoke build, not a functional offline image-to-video generator.
+
+
+## Android emulator CI attempt
+
+The ARM64 APK build in run [52094427110](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52094427110) succeeded and the APK contains the ONNX Runtime ARM64 native library. The separate x86_64 emulator job failed before APK installation: `emulator-5554` never appeared in adb and the runner timed out waiting for boot. No ONNX Runtime session was created, so this is not an inference failure or a pass.
+
+The workflow was revised at commit `1adf39f320940b221e17cd4037f7522f5dcff25a` to create the AVD and launch the emulator explicitly, capture boot diagnostics, and use software acceleration only if `/dev/kvm` is unavailable. This revised workflow has not yet run; its outcome is pending.
