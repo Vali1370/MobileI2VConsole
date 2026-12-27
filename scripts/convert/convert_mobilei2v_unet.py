@@ -213,9 +213,9 @@ def export_to_onnx(
     wrapper = MobileditONNXWrapper(model).to(device=device, dtype=torch_dtype)
     wrapper.eval()
 
-    # A 17-frame output video is compressed to 3 temporal latents by the VAE. H/W remain dynamic in ONNX.
-    # The production latent grid is 23x40; small audit exports may use 8x8 to
-    # bound CPU memory while still checking the same dynamic graph and parity.
+    # A 17-frame output video is compressed to 3 temporal latents by the VAE.
+    # Spatial dimensions are static in each ONNX graph because rotary-position
+    # tensors are materialized during export. Export one graph per resolution.
     # text_emb is retained for interface compatibility; the current blocks
     # do not consume y after the caption embedding path.
     export_height, export_width = export_spatial_size
