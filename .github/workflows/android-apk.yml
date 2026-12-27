@@ -196,8 +196,11 @@ jobs:
           # does not automatically include the Android SDK platform-tools dir.
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           export LD_LIBRARY_PATH="$ANDROID_HOME/emulator/lib64:$ANDROID_HOME/emulator/lib64/qt/lib:$ANDROID_HOME/emulator/lib:$ANDROID_HOME/emulator/qemu/linux-x86_64:${LD_LIBRARY_PATH:-}"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           command -v adb
           adb version
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME"
           echo "Runner: $(uname -a)"
           if [ -e /dev/kvm ]; then
             echo "KVM device detected; using hardware acceleration."
@@ -211,6 +214,10 @@ jobs:
             --name mobilei2v-ci \
             --package "system-images;android-30;google_apis;x86_64" \
             --device "pixel_2" --force
+          echo "Created AVD files:"
+          find "$ANDROID_AVD_HOME" -maxdepth 2 -type f -print
+          test -s "$ANDROID_AVD_HOME/mobilei2v-ci.ini"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" list avd
 
           "$ANDROID_HOME/emulator/emulator" -version
           nohup "$ANDROID_HOME/emulator/emulator" \
