@@ -172,11 +172,11 @@ jobs:
       - name: Install and run on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
-          target: google_apis
+          api-level: 30
+          target: default
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -memory 4096
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -memory 2048 -cores 2
           disable-animations: true
           script: |
             APK="$(find ./artifacts/android-x64 -type f -name "*.apk" -print -quit)"
