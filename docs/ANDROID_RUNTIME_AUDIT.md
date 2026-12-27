@@ -124,7 +124,7 @@ The full production decoder audit passed in
 - ONNX export and two ONNX Runtime CPU parity samples passed.
 - Maximum absolute errors: `5.25e-06` and `5.01e-06`.
 - Production decoder graph size: 167,811,745 bytes (~168 MB).
-- Peak process RSS for the combined PyTorch/export/ORT audit: 11,594,716 KiB (~11.06 GiB). This is not a direct Android runtime measurement, but it is a major memory warning. The audit now records RSS after loading, forward, export, ORT session creation, and ORT inference so the peak stage can be isolated. The Android implementation must not load all model sessions at once.
+- The first combined audit reported an 11,444,192 KiB (~10.91 GiB) process high-water mark. The instrumented rerun showed that this peak occurred during ONNX export, not the decoder forward: PyTorch forward high-water was 2,896,000 KiB (~2.76 GiB); after export the process high-water rose to 11,402,676 KiB. With ONNX Runtime configured for sequential execution, CPU arena disabled, and memory pattern disabled, current RSS after ORT session creation was 1,017,024 KiB and after both parity samples was 1,102,376 KiB (~1.05 GiB). These are Linux CI process readings, not Android peak-RAM measurements; an isolated ORT-only process and actual device profiling are still required.
 - Random-latent decoder output ranged outside [-1, 1]; the final video conversion path must be checked with real transformer latents before selecting clipping/normalization behavior.
 
 This validates the full fixed 17-frame 720p decoder graph on CI CPU, not Android execution or fit on the 6 GB Poco F4.
