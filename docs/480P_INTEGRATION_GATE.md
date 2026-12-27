@@ -181,3 +181,8 @@ The denoiser latent layout is `[C,T,H,W]` in contiguous storage. Frame zero is n
 ### Emulator AVD directory fix
 
 The emulator retry [52103303313](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52103303313) successfully built the ARM64 APK but the emulator process exited with `Unknown AVD name [mobilei2v-ci]` because the AVD configuration file was not found in the default home directory. The workflow now explicitly sets `ANDROID_AVD_HOME=$HOME/.android/avd`, creates that directory, and checks for `mobilei2v-ci.ini` plus `avdmanager list avd` before boot. Fresh run: [52104807757](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52104807757).
+
+
+## LTX latent scale inverse verified from upstream decode path
+
+A final audit of the pinned upstream `diffusion/model/builder.py` confirmed both sides of the external VAE scaling: `vae_encode` multiplies sampled posterior latents by `0.41407`, while the `video-vae` branch in `vae_decode` divides the denoised latent by `vae.config.scaling_factor` before decoding. The Android engine now applies the inverse scale before passing `latents` to `turbo_vaed_decoder_480p.onnx`. Shared helper `MobileI2VLatentScaling.cs` implements both directions, and the .NET contract harness checks the round-trip on representative positive and negative values. This is separate from the decoder ONNX parity audit, which validates the decoder graph given its already-prepared input tensor.
