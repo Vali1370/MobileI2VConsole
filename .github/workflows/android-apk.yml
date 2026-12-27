@@ -175,8 +175,7 @@ jobs:
           api-level: 30
           target: default
           arch: x86_64
-          profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -memory 2048 -cores 2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
           script: |
             APK="$(find ./artifacts/android-x64 -type f -name "*.apk" -print -quit)"
