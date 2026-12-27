@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import gc
 import hashlib
 import importlib.util
 import json
@@ -39,6 +40,16 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: stream.read(8 * 1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def current_rss_kib() -> int | None:
+    status = Path("/proc/self/status")
+    if not status.exists():
+        return None
+    for line in status.read_text(encoding="utf-8").splitlines():
+        if line.startswith("VmRSS:"):
+            return int(line.split()[1])
+    return None
 
 
 def load_decoder(config_path: Path, checkpoint_path: Path) -> TurboVAEDecoder:
@@ -130,6 +141,7 @@ def main() -> int:
         config_path = Path(__file__).with_name("models") / "turbo_vae.json"
         decoder = load_decoder(config_path, checkpoint_path)
         report["strict_decoder_load_passed"] = True
+        report["rss_after_strict_load_kib"] = current_rss_kib()
 
         generator = torch.Generator(device="cpu").manual_seed(52027)
         sample = torch.randn(
@@ -146,10 +158,16 @@ def main() -> int:
         if not torch.isfinite(reference).all():
             raise RuntimeError("Decoder output contains NaN or Inf")
         report["forward_passed"] = True
+        report["rss_after_forward_kib"] = current_rss_kib()
         report["video_shape"] = list(reference.shape)
         report["video_dtype"] = str(reference.dtype)
         report["video_range"] = [float(reference.min()), float(reference.max())]
 
+        # The full decoded video is large; release the reference output before
+        # tracing and exporting to avoid retaining an unnecessary 600+ MB tensor.
+        del reference
+        gc.collect()
+        report["rss_before_onnx_export_kib"] = current_rss_kib()
         logging.info(
             "Exporting Turbo-VAED decoder: latent=%s -> video=%s",
             report["latent_input_shape"], expected,
@@ -167,6 +185,7 @@ def main() -> int:
         report["normalized_negative_transpose_axes"] = normalize_transpose_axes(args.onnx)
         report["onnx_export_passed"] = True
         report["onnx_size_bytes"] = args.onnx.stat().st_size
+        report["rss_after_onnx_export_kib"] = current_rss_kib()
 
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
@@ -174,6 +193,7 @@ def main() -> int:
         session = ort.InferenceSession(
             str(args.onnx), sess_options=options, providers=["CPUExecutionProvider"]
         )
+        report["rss_after_ort_session_kib"] = current_rss_kib()
         parity = []
         for seed in (52028, 52029):
             g = torch.Generator(device="cpu").manual_seed(seed)
@@ -195,10 +215,16 @@ def main() -> int:
                 )
         report["onnx_parity_passed"] = True
         report["parity_samples"] = parity
+        report["rss_after_ort_parity_kib"] = current_rss_kib()
+        is_production = (
+            args.frames == 17 and args.latent_height == 23 and args.latent_width == 40
+        )
         report["result"] = (
-            "Pinned Turbo-VAED-LTX decoder loaded strictly, passed CPU forward, ONNX export "
-            "and two ONNX Runtime CPU parity samples. This is a small fixed-shape audit, "
-            "not a production 17-frame 736x1280 or Android test."
+            "Pinned Turbo-VAED-LTX decoder passed strict loading, CPU forward, ONNX export "
+            "and two ONNX Runtime CPU parity samples at production 17-frame 736x1280 shape."
+            if is_production else
+            "Pinned Turbo-VAED-LTX decoder passed strict loading, CPU forward, ONNX export "
+            "and two ONNX Runtime CPU parity samples at a small fixed shape."
         )
         logging.info("TURBO-VAED DECODER LOAD, FORWARD, EXPORT AND PARITY ALL PASSED")
     except Exception as error:
