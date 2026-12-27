@@ -113,11 +113,11 @@ jobs:
 
   ort-android-smoke:
     name: Run C# ONNX Runtime session on Android emulator
-    runs-on: ubuntu-24.04
+    runs-on: macos-15-intel
     timeout-minutes: 60
     env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      ANDROID_HOME: /Users/runner/Library/Android/sdk
+      ANDROID_SDK_ROOT: /Users/runner/Library/Android/sdk
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -171,20 +171,12 @@ jobs:
             -p:AndroidPackageFormat=apk \
             --output ./artifacts/android-x64
 
-      - name: Install emulator host runtime libraries
+      - name: Check macOS Intel emulator acceleration
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libpulse0
-          QEMU="$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64"
-          test -x "$QEMU"
-          export LD_LIBRARY_PATH="$ANDROID_HOME/emulator/lib64:$ANDROID_HOME/emulator/lib64/qt/lib:$ANDROID_HOME/emulator/lib:$ANDROID_HOME/emulator/qemu/linux-x86_64:${LD_LIBRARY_PATH:-}"
-          echo "Checking QEMU shared-library dependencies with Android SDK library paths:"
-          find "$ANDROID_HOME/emulator" -name 'libtcmalloc_minimal.so*' -o -name 'libandroid-emu-tracing.so' | head -20
-          ldd "$QEMU" | tee "$RUNNER_TEMP/mobilei2v-qemu-ldd.txt"
-          if grep -q "not found" "$RUNNER_TEMP/mobilei2v-qemu-ldd.txt"; then
-            echo "::error::Android emulator QEMU has unresolved shared libraries."
-            exit 1
-          fi
+          echo "Runner architecture: $(uname -m)"
+          test "$(uname -m)" = "x86_64"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
 
       - name: Boot emulator and run C# ONNX Runtime smoke test
         # Explicit AVD boot keeps diagnostics when the hosted runner has no pre-created device.
@@ -195,20 +187,15 @@ jobs:
           # sdkmanager installs adb under platform-tools; GitHub's runner PATH
           # does not automatically include the Android SDK platform-tools dir.
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-          export LD_LIBRARY_PATH="$ANDROID_HOME/emulator/lib64:$ANDROID_HOME/emulator/lib64/qt/lib:$ANDROID_HOME/emulator/lib:$ANDROID_HOME/emulator/qemu/linux-x86_64:${LD_LIBRARY_PATH:-}"
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           command -v adb
           adb version
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME"
           echo "Runner: $(uname -a)"
-          if [ -e /dev/kvm ]; then
-            echo "KVM device detected; using hardware acceleration."
-            ACCEL="-accel on"
-          else
-            echo "No /dev/kvm; using software acceleration."
-            ACCEL="-accel off"
-          fi
+          # macOS Intel exposes Hypervisor.framework to the Android emulator.
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          ACCEL="-accel on"
 
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             --name mobilei2v-ci \
