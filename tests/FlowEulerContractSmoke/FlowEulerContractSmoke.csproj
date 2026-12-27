@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/MobileI2VConsole/Services/FlowEulerSchedule.cs" Link="FlowEulerSchedule.cs" />
+    <Compile Include="../../src/MobileI2VConsole/Services/MobileI2VLatentScaling.cs" Link="MobileI2VLatentScaling.cs" />
   </ItemGroup>
 </Project>
