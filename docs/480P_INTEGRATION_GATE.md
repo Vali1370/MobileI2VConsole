@@ -127,3 +127,27 @@ The pinned Diffusers `FlowMatchEulerDiscreteScheduler` creates its schedule as f
 The original ONNX export used an int64 dummy timestep even though the upstream scheduler supplies float32. This has been corrected: the converter now exports a float32 timestep input and asserts the ONNX metadata type is `tensor(float)`. The checkpoint audit also records the forward timestep dtype. This is an interface correction; the full 30-step PyTorch-vs-ONNX latent trajectory still needs to be audited before implementing the C# sampler.
 
 The inference dataclass default for `flow_score` is 1.0; the export parity smoke samples use 2.0 and nearby values only to test the explicit graph input. Do not hardcode the audit value as the production default.
+
+
+## Host-side FlowEuler implementation contract (source-verified)
+
+The pinned upstream `scripts/inference_i2v.py` and `diffusion/flow_euler_sampler.py` confirm the exact default sampling path:
+
+- Start with seeded standard-normal noise of shape `[1,128,3,15,27]` (the 17 output frames use 3 latent temporal slots).
+- Encode the input reference frame to posterior latent `[1,128,1,15,27]`, sample the posterior, and multiply by the LTX scale `0.41407`.
+- Replace temporal slot zero in the random latent with that encoded reference latent before denoising.
+- The default FlowEuler step count is 30; the base scheduler uses `FlowMatchEulerDiscreteScheduler(shift=3.0)`, `num_train_timesteps=1000`, sigma range `[1.0,0.001]`, linear interpolation, and appends terminal sigma zero. Each timestep is `shifted_sigma * 1000` as float32.
+- The denoising update is `sample += (sigma_next - sigma_current) * model_prediction`; after every update, restore the first latent frame exactly from the encoded reference latent.
+- The default `flow_score` is 1.0 and is supplied as a float32 tensor of shape `[1]`.
+- The upstream generic sampler duplicates the batch for classifier-free guidance. This audited ONNX graph is exported at fixed batch one and the checkpoint is exactly invariant to alternate text embeddings; do not duplicate the batch or compute a fake CFG branch. Run one prediction per step with the batch-one graph. Prompt controls are not functional on this checkpoint.
+- The exported graph inputs are exactly `latent: float32 [1,128,3,15,27]`, `timestep: float32 [1]`, and `flow_score: float32 [1]`. The wrapper internally derives the guide frame and token-wise condition mask from the latent tensor; these are not external ONNX inputs.
+
+A small C# primitive has been added at `src/MobileI2VConsole/Services/FlowEulerSchedule.cs`. It reproduces the pinned sigma/timestep schedule and deterministic Euler update with first-frame restoration. A standalone .NET 10 smoke project under `tests/FlowEulerContractSmoke` checks the 30-step schedule, monotonic sigmas, terminal zero, Euler arithmetic, and exact reference-frame restoration. This helper is not yet wired into `InferenceOrchestrator`; that integration remains blocked until encoder, transformer and decoder sessions can be loaded sequentially and all tensor names/shapes are validated at runtime.
+
+## Reference-image preprocessing correction
+
+The upstream inference resizes the reference image directly to the configured working canvas and normalizes RGB to [-1,1]; it does not preserve aspect ratio by center-cropping. For this 480p profile the matching canvas is 864x480. The old app's 512x512 center-crop path is not compatible. The Android host must resize/stretch to 864x480, encode, and after decode crop the rightmost 10 pixels to produce the visible 854x480 output. Post-processing clamps RGB to [-1,1] before mapping to 8-bit values.
+
+## Latest emulator smoke diagnosis
+
+The emulator retry [52102316980](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52102316980) successfully resolved QEMU shared libraries and started the emulator binary, but the workflow shell then failed with `adb: command not found`. The Android SDK's `platform-tools` directory had been installed but was not added to the step's PATH. Commit `99a4173897e5660274d70888c2e4d6feea22089e` now exports the SDK platform-tools and command-line-tools paths and checks `adb version` before AVD creation. The next emulator workflow is [52102926160](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52102926160); it is in progress. The ARM64 APK build and emulator runtime smoke are separate jobs; even a successful tiny-ONNX emulator test will not yet validate the 1GB MobileI2V transformer graph or full video generation.
