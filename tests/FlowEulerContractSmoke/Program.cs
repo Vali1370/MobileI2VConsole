@@ -28,19 +28,37 @@ const int channels = 2;
 const int frames = 3;
 const int height = 2;
 const int width = 2;
-var frameSize = channels * height * width;
-var sample = Enumerable.Repeat(0.25f, frameSize * frames).ToArray();
+const int spatialFrameSize = height * width;
+const int referenceSize = channels * spatialFrameSize;
+var sample = Enumerable.Repeat(0.25f, channels * frames * spatialFrameSize).ToArray();
 var prediction = Enumerable.Repeat(0.5f, sample.Length).ToArray();
-var reference = Enumerable.Range(0, frameSize).Select(i => (float)i / 10f).ToArray();
+var reference = Enumerable.Range(0, referenceSize).Select(i => (float)i / 10f).ToArray();
 
 var next = schedule.Step(sample, prediction, reference, 0, channels, frames, height, width);
 var expectedGenerated = 0.25f + (schedule.Sigmas[1] - schedule.Sigmas[0]) * 0.5f;
-Near(next[frameSize], expectedGenerated, 1e-6f, "Euler update");
-for (var i = 0; i < frameSize; i++)
-    Near(next[i], reference[i], 0f, "reference frame restore");
+
+// NCTHW: channel 0 frames occupy [0..11], channel 1 frames [12..23].
+// Verify t=0 is restored for every channel, not copied as one flat prefix.
+for (var channel = 0; channel < channels; channel++)
+{
+    var tensorFrameZeroOffset = channel * frames * spatialFrameSize;
+    var referenceOffset = channel * spatialFrameSize;
+    for (var pixel = 0; pixel < spatialFrameSize; pixel++)
+        Near(next[tensorFrameZeroOffset + pixel], reference[referenceOffset + pixel],
+            0f, $"NCTHW reference frame restore c={channel}, pixel={pixel}");
+
+    var generatedFrameOffset = tensorFrameZeroOffset + spatialFrameSize;
+    Near(next[generatedFrameOffset], expectedGenerated, 1e-6f,
+        $"Euler update c={channel}, t=1");
+}
 
 var final = schedule.Step(sample, prediction, reference, 29, channels, frames, height, width);
 var expectedFinal = 0.25f - schedule.Sigmas[29] * 0.5f;
-Near(final[frameSize], expectedFinal, 1e-6f, "terminal Euler update");
+for (var channel = 0; channel < channels; channel++)
+{
+    var generatedFrameOffset = channel * frames * spatialFrameSize + spatialFrameSize;
+    Near(final[generatedFrameOffset], expectedFinal, 1e-6f,
+        $"terminal Euler update c={channel}, t=1");
+}
 
 Console.WriteLine("FLOW_EULER_CONTRACT_PASS");
