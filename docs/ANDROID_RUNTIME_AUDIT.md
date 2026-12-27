@@ -86,6 +86,8 @@ latent by its external `scale_factor=0.41407`. The LTX VAE's own
 `config.scaling_factor` is a separate setting and must not be substituted for
 the MobileI2V external scale.
 
+The encoder audit uses the Diffusers constructor defaults for optional config fields that are omitted from the pinned 501-byte VAE config. A fresh CPU/ONNX audit is being rerun after correcting this config handling.
+
 The Android export should expose posterior mean and log-variance as separate
 ONNX outputs. Sampling and the 0.41407 MobileI2V scale can then be applied in
 the host pipeline with an explicit random seed, making parity tests
