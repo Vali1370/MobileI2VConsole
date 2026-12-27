@@ -67,6 +67,32 @@ decoder therefore need their own ONNX/ExecuTorch exports, runtime operator
 checks, numerical reconstruction tests, and source/version/hash manifest.
 Neither component is currently integrated into this Android app.
 
+### Pinned VAE source artifacts
+
+The source artifacts and checksums have now been identified so conversion can be
+reproducible rather than relying on moving `main` branches:
+
+| Component | Pinned source revision | File | Size | SHA-256 |
+|---|---|---|---:|---|
+| LTX teacher VAE (encoder source) | `Lightricks/LTX-Video@05be24f065a268e3b7881b63a114dbf52ce68fd1` | `vae/diffusion_pytorch_model.safetensors` | 1.68 GB | `265ca87cb5dff5e37f924286e957324e282fe7710a952a7dafc0df43883e2010` |
+| Turbo decoder | `hustvl/Turbo-VAED@5c6007198f612fee2a8ae33973fd539ce4885208` | `Turbo-VAED-LTX.pth` | 169 MB | `9d570c27e257bf38dd464839335a228893e0a337d518772abb39044c4092a64d` |
+
+For the mobile 720p padded contract, the encoder input is
+`[1,3,1,736,1280]`; the posterior mean and log-variance each have shape
+`[1,128,1,23,40]`. The original Diffusers implementation splits the encoder
+output into mean/log-variance, clamps log-variance to [-30, 20], samples
+`mean + exp(0.5 * logvar) * epsilon`, and MobileI2V then multiplies the sampled
+latent by its external `scale_factor=0.41407`. The LTX VAE's own
+`config.scaling_factor` is a separate setting and must not be substituted for
+the MobileI2V external scale.
+
+The Android export should expose posterior mean and log-variance as separate
+ONNX outputs. Sampling and the 0.41407 MobileI2V scale can then be applied in
+the host pipeline with an explicit random seed, making parity tests
+reproducible. The first audit should compare PyTorch and ONNX at a small
+32-divisible image size; the production export must then be separately checked
+at 736×1280 and produce the exact 1×128×1×23×40 posterior shape.
+
 Sources:
 - MobileI2V inference configuration:
   `configs/mobilei2v_config/MobileI2V_300M_img512.yaml`
