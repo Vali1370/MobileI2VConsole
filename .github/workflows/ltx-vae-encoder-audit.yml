@@ -43,7 +43,8 @@ jobs:
       - name: Run pinned LTX VAE encoder audit
         run: |
           python scripts/convert/audit_ltx_vae_encoder.py \
-            --size 256 \
+            --height 736 \
+            --width 1280 \
             --report ltx-vae-encoder-audit.json \
             --onnx ltx_vae_encoder_posterior.onnx
 
