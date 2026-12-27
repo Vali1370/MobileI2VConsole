@@ -158,11 +158,11 @@ public partial class HomeViewModel : ObservableObject
         {
             ImagePath = SelectedImagePath,
             Prompt = PromptText,
-            Width = 1280,
-            Height = 720,
+            Width = 854,
+            Height = 480,
             FrameCount = 17,
             Fps = 17,
-            DiffusionSteps = 2
+            DiffusionSteps = 30
         };
 
         var serialized = JsonSerializer.Serialize(request);
