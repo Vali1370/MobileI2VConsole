@@ -11,6 +11,10 @@ on:
       - fix/block-unverified-model-downloads
       - main
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   python-syntax:
     runs-on: ubuntu-latest
@@ -76,4 +80,68 @@ jobs:
           name: ltx-vae-encoder-audit
           path: ltx-vae-encoder-audit.json
           if-no-files-found: warn
+          retention-days: 14
+
+  assemble-audited-model-bundle:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[assemble-audited-model-bundle]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Download transformer ONNX audit artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: mobilei2v-checkpoint-audit
+          path: artifacts/transformer
+          run-id: 52008725360
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download LTX encoder ONNX artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ltx-vae-encoder-onnx
+          path: artifacts/ltx_encoder
+          run-id: 52083931012
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download LTX encoder audit report
+        uses: actions/download-artifact@v4
+        with:
+          name: ltx-vae-encoder-report
+          path: artifacts/ltx_encoder
+          run-id: 52083931012
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download Turbo decoder ONNX artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: turbo-vaed-decoder-onnx
+          path: artifacts/turbo_decoder
+          run-id: 52083943367
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download Turbo decoder audit report
+        uses: actions/download-artifact@v4
+        with:
+          name: turbo-vaed-decoder-report
+          path: artifacts/turbo_decoder
+          run-id: 52083943367
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Assemble and verify manifest
+        run: python scripts/convert/assemble_audited_model_bundle.py
+
+      - name: Upload audit-only ONNX model bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: MobileI2V-ModelBundle-AuditOnly
+          path: artifacts/bundle/**
+          if-no-files-found: error
           retention-days: 14
