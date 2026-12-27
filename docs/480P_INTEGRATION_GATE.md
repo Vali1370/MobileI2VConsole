@@ -117,3 +117,12 @@ The next explicit emulator launch in [run 52101423208](https://github.com/Vali13
 
 
 The first `libpulse0` retry installed `libpulse.so.0` successfully, but the explicit `ldd` check still reported Android Emulator's bundled libraries as missing because the check omitted the SDK's own `lib64`, Qt, and QEMU library directories from `LD_LIBRARY_PATH`. Commit `a077c1370fee10a5c673e1b7dbf8bfbb1c60bfce` adds those directories to the dependency check and lists key bundled libraries before launching QEMU. The next workflow run is [52102316980](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52102316980); its result is pending.
+
+
+## FlowEuler timestep dtype and update contract
+
+The pinned Diffusers `FlowMatchEulerDiscreteScheduler` creates its schedule as float32. For the base model path, `FlowEuler` constructs it with `shift=3.0`; the inference script defaults to 30 steps. The schedule shifts each sigma using `shift * sigma / (1 + (shift - 1) * sigma)`, and emits timesteps as `sigma * 1000`. These values are not guaranteed to be integers. Each step applies `sample_next = sample + (sigma_next - sigma_current) * model_prediction`, then restores the reference latent in temporal frame zero. The first-frame token mask sets its timestep to zero while generated tokens receive the current scheduler timestep.
+
+The original ONNX export used an int64 dummy timestep even though the upstream scheduler supplies float32. This has been corrected: the converter now exports a float32 timestep input and asserts the ONNX metadata type is `tensor(float)`. The checkpoint audit also records the forward timestep dtype. This is an interface correction; the full 30-step PyTorch-vs-ONNX latent trajectory still needs to be audited before implementing the C# sampler.
+
+The inference dataclass default for `flow_score` is 1.0; the export parity smoke samples use 2.0 and nearby values only to test the explicit graph input. Do not hardcode the audit value as the production default.
