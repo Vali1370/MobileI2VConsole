@@ -92,7 +92,7 @@ def main() -> int:
         wrapper = MobileditONNXWrapper(model).eval()
         latent = torch.randn(1, 128, 3, args.latent_height, args.latent_width, dtype=torch.float32)
         text_emb = torch.randn(1, 1, 300, 896, dtype=torch.float32)
-        timestep = torch.tensor([500], dtype=torch.long)
+        timestep = torch.tensor([500.0], dtype=torch.float32)
         flow_score = torch.tensor([2.0], dtype=torch.float32)
 
         logging.info("Running bounded CPU forward smoke test (1x128x3x%dx%d)", args.latent_height, args.latent_width)
@@ -102,6 +102,7 @@ def main() -> int:
         expected_shape = list(latent.shape)
         report["forward_output_shape"] = list(output.shape)
         report["forward_output_dtype"] = str(output.dtype)
+        report["timestep_input_dtype"] = str(timestep.dtype)
         if list(output.shape) != expected_shape:
             raise RuntimeError(
                 f"Forward output shape {list(output.shape)} != expected {expected_shape}"
