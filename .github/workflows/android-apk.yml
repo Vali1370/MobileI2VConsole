@@ -144,7 +144,7 @@ jobs:
           python scripts/convert/create_ort_smoke_model.py \
             --output src/MobileI2VConsole/Resources/Raw/ort_smoke.onnx
 
-      - name: Install Android SDK packages
+      - name: Install Android SDK and emulator image
         shell: bash
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -155,7 +155,9 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --licenses
           set -o pipefail
-          "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          "$SDKMANAGER" --install \
+            "platform-tools" "emulator" "platforms;android-30" \
+            "build-tools;36.0.0" "system-images;android-30;google_apis;x86_64"
 
       - name: Install .NET MAUI Android workload
         run: dotnet workload install maui-android
@@ -169,33 +171,106 @@ jobs:
             -p:AndroidPackageFormat=apk \
             --output ./artifacts/android-x64
 
-      - name: Install and run on Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 30
-          target: default
-          arch: x86_64
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          disable-animations: true
-          script: |
-            APK="$(find ./artifacts/android-x64 -type f -name "*.apk" -print -quit)"
-            test -n "$APK"
-            adb wait-for-device
-            adb install -r "$APK"
-            adb logcat -c
-            adb shell monkey -p com.mobilei2v.console 1
-            for attempt in $(seq 1 60); do
-              LOGS="$(adb logcat -d | grep "MobileI2VOrtSmoke" || true)"
-              if echo "$LOGS" | grep -q "ANDROID_ORT_SMOKE_PASS"; then
-                echo "$LOGS"
-                exit 0
-              fi
-              if echo "$LOGS" | grep -q "ANDROID_ORT_SMOKE_FAIL"; then
-                echo "$LOGS"
-                exit 1
-              fi
-              sleep 2
-            done
-            adb logcat -d | grep "MobileI2VOrtSmoke" || true
-            echo "Timed out waiting for Android ONNX Runtime smoke test."
+      - name: Boot emulator and run C# ONNX Runtime smoke test
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          echo "Runner: $(uname -a)"
+          if [ -e /dev/kvm ]; then
+            echo "KVM device detected; using hardware acceleration."
+            ACCEL="-accel on"
+          else
+            echo "No /dev/kvm; using software acceleration."
+            ACCEL="-accel off"
+          fi
+
+          echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+            --name mobilei2v-ci \
+            --package "system-images;android-30;google_apis;x86_64" \
+            --device "pixel_2" --force
+
+          "$ANDROID_HOME/emulator/emulator" -version
+          nohup "$ANDROID_HOME/emulator/emulator" \
+            -avd mobilei2v-ci \
+            -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim \
+            -no-snapshot -wipe-data -memory 2048 -cores 2 $ACCEL \
+            > "$RUNNER_TEMP/mobilei2v-emulator.log" 2>&1 &
+          EMULATOR_PID=$!
+          echo "Emulator PID: $EMULATOR_PID"
+          adb start-server
+
+          DEVICE_READY=0
+          for attempt in $(seq 1 180); do
+            if adb devices | grep -q "emulator-5554.*device"; then
+              DEVICE_READY=1
+              break
+            fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "Emulator process exited unexpectedly."
+              cat "$RUNNER_TEMP/mobilei2v-emulator.log" || true
+              exit 1
+            fi
+            sleep 2
+          done
+          if [ "$DEVICE_READY" -ne 1 ]; then
+            echo "Emulator did not register with adb."
+            cat "$RUNNER_TEMP/mobilei2v-emulator.log" || true
+            adb devices -l || true
             exit 1
+          fi
+
+          BOOTED=0
+          for attempt in $(seq 1 300); do
+            BOOT_STATUS="$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            if [ "$BOOT_STATUS" = "1" ]; then
+              BOOTED=1
+              break
+            fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "Emulator exited before Android finished booting."
+              cat "$RUNNER_TEMP/mobilei2v-emulator.log" || true
+              exit 1
+            fi
+            sleep 2
+          done
+          if [ "$BOOTED" -ne 1 ]; then
+            echo "Timed out waiting for Android boot_completed."
+            cat "$RUNNER_TEMP/mobilei2v-emulator.log" || true
+            adb logcat -d -t 300 || true
+            exit 1
+          fi
+
+          adb -s emulator-5554 shell input keyevent 82 || true
+          APK="$(find ./artifacts/android-x64 -type f -name "*.apk" -print -quit)"
+          test -n "$APK"
+          adb -s emulator-5554 install -r "$APK"
+          adb -s emulator-5554 logcat -c
+          adb -s emulator-5554 shell monkey -p com.mobilei2v.console 1
+
+          for attempt in $(seq 1 90); do
+            LOGS="$(adb -s emulator-5554 logcat -d | grep "MobileI2VOrtSmoke" || true)"
+            if echo "$LOGS" | grep -q "ANDROID_ORT_SMOKE_PASS"; then
+              echo "$LOGS"
+              exit 0
+            fi
+            if echo "$LOGS" | grep -q "ANDROID_ORT_SMOKE_FAIL"; then
+              echo "$LOGS"
+              exit 1
+            fi
+            sleep 2
+          done
+
+          adb -s emulator-5554 logcat -d | grep "MobileI2VOrtSmoke" || true
+          adb -s emulator-5554 logcat -d -t 500 || true
+          echo "Timed out waiting for Android ONNX Runtime smoke result."
+          exit 1
+
+      - name: Upload emulator diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MobileI2V-Emulator-Diagnostics
+          path: ${{ runner.temp }}/mobilei2v-emulator.log
+          if-no-files-found: warn
+          retention-days: 7
