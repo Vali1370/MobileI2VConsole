@@ -65,7 +65,7 @@ public sealed class FlowEulerSchedule
         if ((uint)stepIndex >= (uint)StepCount)
             throw new ArgumentOutOfRangeException(nameof(stepIndex));
         if (channels <= 0 || frames <= 0 || height <= 0 || width <= 0)
-            throw new ArgumentOutOfRangeException("Tensor dimensions must be positive.");
+            throw new ArgumentException("Tensor dimensions must be positive.");
 
         var frameSize = checked(channels * height * width);
         var expectedSize = checked(frameSize * frames);
