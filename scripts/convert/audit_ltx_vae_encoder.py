@@ -41,6 +41,19 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def memory_snapshot() -> dict[str, int | None]:
+    status = Path("/proc/self/status")
+    snapshot: dict[str, int | None] = {"rss_kib": None, "hwm_kib": None}
+    if not status.exists():
+        return snapshot
+    for line in status.read_text(encoding="utf-8").splitlines():
+        if line.startswith("VmRSS:"):
+            snapshot["rss_kib"] = int(line.split()[1])
+        elif line.startswith("VmHWM:"):
+            snapshot["hwm_kib"] = int(line.split()[1])
+    return snapshot
+
+
 class PosteriorEncoder(torch.nn.Module):
     def __init__(self, encoder: torch.nn.Module):
         super().__init__()
@@ -147,6 +160,7 @@ def main() -> int:
         torch.set_num_threads(2)
         encoder = load_encoder(config_path, weights_path)
         report["strict_encoder_load_passed"] = True
+        report["memory_after_strict_load"] = memory_snapshot()
         wrapper = PosteriorEncoder(encoder).eval()
 
         generator = torch.Generator(device="cpu").manual_seed(41027)
@@ -164,6 +178,7 @@ def main() -> int:
         if not torch.isfinite(mean).all() or not torch.isfinite(logvar).all():
             raise RuntimeError("Posterior contains NaN or Inf values")
         report["forward_passed"] = True
+        report["memory_after_forward"] = memory_snapshot()
         report["mean_shape"] = list(mean.shape)
         report["logvar_shape"] = list(logvar.shape)
         report["mean_dtype"] = str(mean.dtype)
@@ -175,6 +190,7 @@ def main() -> int:
             raise RuntimeError("Scaled sampled latent contains NaN or Inf values")
         report["scaled_sample_shape"] = list(sampled_latent.shape)
 
+        report["memory_before_onnx_export"] = memory_snapshot()
         logging.info("Exporting fixed %dx%d LTX encoder posterior graph", height, width)
         torch.onnx.export(
             wrapper,
@@ -210,13 +226,26 @@ def main() -> int:
         report["normalized_negative_transpose_axes"] = normalized_transposes
         report["onnx_export_passed"] = True
         report["onnx_size_bytes"] = args.onnx.stat().st_size
+        report["onnx_sha256"] = sha256_file(args.onnx)
+        report["memory_after_onnx_export"] = memory_snapshot()
 
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
         options.inter_op_num_threads = 1
+        options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        options.enable_cpu_mem_arena = False
+        options.enable_mem_pattern = False
+        report["ort_session_options"] = {
+            "intra_op_num_threads": 2,
+            "inter_op_num_threads": 1,
+            "execution_mode": "ORT_SEQUENTIAL",
+            "enable_cpu_mem_arena": False,
+            "enable_mem_pattern": False,
+        }
         session = ort.InferenceSession(
             str(args.onnx), sess_options=options, providers=["CPUExecutionProvider"]
         )
+        report["memory_after_ort_session"] = memory_snapshot()
         errors = []
         for seed in (41028, 41029):
             g = torch.Generator(device="cpu").manual_seed(seed)
@@ -243,6 +272,7 @@ def main() -> int:
                     )
         report["onnx_parity_passed"] = True
         report["parity_samples"] = errors
+        report["memory_after_ort_parity"] = memory_snapshot()
         report["result"] = (
             "Pinned LTX VAE encoder loaded strictly, passed a CPU posterior forward, "
             "exported mean/logvar to ONNX, and passed two ONNX Runtime CPU parity samples. "
