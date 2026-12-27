@@ -151,3 +151,8 @@ The upstream inference resizes the reference image directly to the configured wo
 ## Latest emulator smoke diagnosis
 
 The emulator retry [52102316980](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52102316980) successfully resolved QEMU shared libraries and started the emulator binary, but the workflow shell then failed with `adb: command not found`. The Android SDK's `platform-tools` directory had been installed but was not added to the step's PATH. Commit `99a4173897e5660274d70888c2e4d6feea22089e` now exports the SDK platform-tools and command-line-tools paths and checks `adb version` before AVD creation. The next emulator workflow is [52102926160](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52102926160); it is in progress. The ARM64 APK build and emulator runtime smoke are separate jobs; even a successful tiny-ONNX emulator test will not yet validate the 1GB MobileI2V transformer graph or full video generation.
+
+
+## App request defaults
+
+The request model and home-page request builder now default to visible output `854x480`, 17 decoded frames, 17 FPS, and 30 FlowEuler steps. This aligns new requests with the audited 480p profile. It does not activate inference: `AndroidModelBundleVerified` remains false and the legacy orchestrator still must be replaced before the Generate path can run.
