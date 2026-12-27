@@ -86,18 +86,17 @@ latent by its external `scale_factor=0.41407`. The LTX VAE's own
 `config.scaling_factor` is a separate setting and must not be substituted for
 the MobileI2V external scale.
 
-The corrected LTX encoder audit passed in GitHub Actions run
-[52081255198](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52081255198):
+The corrected LTX encoder audit passed at both small and production shapes:
 
-- Pinned 1,676,798,532-byte checkpoint downloaded and SHA-256 verified.
-- Encoder-only state dict loaded strictly.
-- CPU forward passed for input `[1,3,1,256,256]`; posterior mean and log-variance both had shape `[1,128,1,8,8]`.
-- ONNX export and ONNX Runtime CPU parity passed on two samples.
-- Maximum absolute errors: mean `2.95e-06`; log-variance `1.34e-05`.
-- Exported encoder posterior graph size: 721,847,909 bytes (~722 MB).
-- Peak process RSS during the combined PyTorch/export/ORT audit: 3,488,080 KiB (~3.33 GiB). This is a CI process measurement, not a direct phone RAM estimate, but it reinforces the need for sequential model loading and explicit memory profiling.
+- Small audit: [run 52081255198](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52081255198), input `[1,3,1,256,256]`, posterior `[1,128,1,8,8]`.
+- Production audit: [run 52081880528](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52081880528), input `[1,3,1,736,1280]`, posterior mean and log-variance both `[1,128,1,23,40]`.
+- Pinned 1,676,798,532-byte checkpoint downloaded and SHA-256 verified; encoder-only state dict loaded strictly.
+- ONNX export and ONNX Runtime CPU parity passed on two samples at production shape.
+- Production maximum absolute errors: mean `1.67e-06`; log-variance `1.43e-05`.
+- Exported encoder posterior graph size: 721,847,909 bytes (~722 MB), unchanged between tested spatial shapes because the graph weights dominate.
+- Peak process RSS during the production PyTorch/export/ORT audit: 5,724,216 KiB (~5.46 GiB). This is a CI process measurement with PyTorch, export, and ORT in one process, not a direct phone RAM estimate. However, it is a serious warning for a 6 GB handset and makes sequential session loading, explicit disposal, and memory profiling mandatory.
 
-The exporter also normalizes negative `Transpose.perm` axes produced by PyTorch `movedim()` into equivalent non-negative axes before ONNX validation. The 256×256 result validates the encoder-only export path, not the production 736×1280 input or Android runtime.
+The exporter also normalizes negative `Transpose.perm` axes produced by PyTorch `movedim()` into equivalent non-negative axes before ONNX validation. The production 736×1280 encoder graph is now numerically validated on CPU; Android runtime and device memory remain unverified.
 
 The Android export should expose posterior mean and log-variance as separate
 ONNX outputs. Sampling and the 0.41407 MobileI2V scale can then be applied in
