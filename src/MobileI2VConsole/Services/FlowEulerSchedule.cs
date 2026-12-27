@@ -67,21 +67,30 @@ public sealed class FlowEulerSchedule
         if (channels <= 0 || frames <= 0 || height <= 0 || width <= 0)
             throw new ArgumentException("Tensor dimensions must be positive.");
 
-        var frameSize = checked(channels * height * width);
-        var expectedSize = checked(frameSize * frames);
+        var spatialFrameSize = checked(height * width);
+        var referenceSize = checked(channels * spatialFrameSize);
+        var expectedSize = checked(referenceSize * frames);
         if (sample.Length != expectedSize || modelPrediction.Length != expectedSize)
             throw new ArgumentException($"Sample and prediction must each contain {expectedSize} values.");
-        if (referenceFrame.Length != frameSize)
-            throw new ArgumentException($"Reference frame must contain {frameSize} values.");
+        if (referenceFrame.Length != referenceSize)
+            throw new ArgumentException($"Reference frame must contain {referenceSize} values.");
 
         var deltaSigma = Sigmas[stepIndex + 1] - Sigmas[stepIndex];
         var result = new float[expectedSize];
         for (var i = 0; i < expectedSize; i++)
             result[i] = sample[i] + deltaSigma * modelPrediction[i];
 
-        // FlowEuler.sample() applies torch.lerp(..., guide_image, 1.0)
-        // after every scheduler step: temporal slot zero is exactly preserved.
-        referenceFrame.CopyTo(result.AsSpan(0, frameSize));
+        // Tensor layout is [C,T,H,W], not [T,C,H,W]. Each channel owns
+        // a contiguous temporal block, so t=0 is strided by frames across C.
+        // Match FlowEuler.sample(): restore guide image exactly in every
+        // channel's temporal slot zero after each Euler update.
+        for (var channel = 0; channel < channels; channel++)
+        {
+            var tensorFrameZeroOffset = checked(channel * frames * spatialFrameSize);
+            var referenceChannelOffset = checked(channel * spatialFrameSize);
+            referenceFrame.Slice(referenceChannelOffset, spatialFrameSize)
+                .CopyTo(result.AsSpan(tensorFrameZeroOffset, spatialFrameSize));
+        }
         return result;
     }
 }
