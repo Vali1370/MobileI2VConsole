@@ -177,7 +177,9 @@ jobs:
           sudo apt-get install -y libpulse0
           QEMU="$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64"
           test -x "$QEMU"
-          echo "Checking QEMU shared-library dependencies:"
+          export LD_LIBRARY_PATH="$ANDROID_HOME/emulator/lib64:$ANDROID_HOME/emulator/lib64/qt/lib:$ANDROID_HOME/emulator/lib:$ANDROID_HOME/emulator/qemu/linux-x86_64:${LD_LIBRARY_PATH:-}"
+          echo "Checking QEMU shared-library dependencies with Android SDK library paths:"
+          find "$ANDROID_HOME/emulator" -name 'libtcmalloc_minimal.so*' -o -name 'libandroid-emu-tracing.so' | head -20
           ldd "$QEMU" | tee "$RUNNER_TEMP/mobilei2v-qemu-ldd.txt"
           if grep -q "not found" "$RUNNER_TEMP/mobilei2v-qemu-ldd.txt"; then
             echo "::error::Android emulator QEMU has unresolved shared libraries."
