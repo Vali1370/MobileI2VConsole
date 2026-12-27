@@ -18,13 +18,14 @@ public class ModelManagerService : IModelManager, IDisposable
     private readonly ConcurrentDictionary<string, ModelStatus> _status = new();
     private OrtEnv? _ortEnv;
 
-    // Kept as planned runtime slots only. These names are not published artifacts.
+    // Exact fixed-480p ONNX artifact names produced by the audited converters.
+    // These remain unavailable to the app until the complete Android bundle
+    // passes device validation and AndroidModelBundleVerified is deliberately enabled.
     private static readonly string[] ModelNames =
     {
-        "vae_encoder.onnx",
-        "qwen2_encoder.onnx",
-        "mobilei2v_unet.onnx",
-        "turbo_vaed.onnx"
+        MobileI2V480pInferenceEngine.EncoderModel,
+        MobileI2V480pInferenceEngine.TransformerModel,
+        MobileI2V480pInferenceEngine.DecoderModel
     };
 
     public ModelManagerService(IFileService fileService)
