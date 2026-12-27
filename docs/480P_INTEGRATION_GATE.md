@@ -62,7 +62,7 @@ The existing `InferenceOrchestrator.cs` is still a prototype and is not compatib
 - It uses an unverified DDIM-like update rather than either proven upstream sampler path.
 - It assumes tensor input/output names that have not been matched to the actual exported ONNX metadata.
 - Its decoder output assumptions are not the audited NCTHW [1,3,17,480,864] contract, and the 854-pixel right crop is not integrated.
-- The current VAE encoder graph exposes posterior mean and log-variance; host-side posterior sampling and MobileI2V scaling must be explicitly specified and validated before decoder handoff.
+- The VAE encoder graph exposes posterior mean and log-variance. The upstream `vae_encode` path samples the LTX posterior and multiplies the sampled latent by the VAE scaling factor (0.41407 for the pinned model). The upstream `vae_decode` path divides transformer latents by that same factor before decoder inference. Therefore the host must implement `z_ref = (mean + exp(0.5 * logvar) * epsilon) * 0.41407` and `decoder_input = denoised_latents / 0.41407`; omitting either scale changes the model's latent distribution. The raw Turbo-VAED ONNX graph does not itself apply this external scale.
 
 `ModelManagerService.AndroidModelBundleVerified` must stay false. The current fail-closed behavior is intentional and must not be weakened.
 
@@ -71,7 +71,7 @@ The existing `InferenceOrchestrator.cs` is still a prototype and is not compatib
 1. Establish which exact transformer checkpoint is the intended Android deployment target: base `hybrid_371.pth` or the separate distilled Diffusers-format checkpoint used by the iOS exporter.
 2. For that exact checkpoint, reproduce the upstream sampler's full deterministic latent trajectory on CPU with fixed seed, image latent, timestep schedule, flow score, conditioning mask, and (where applicable) text/CFG inputs.
 3. Export/validate all component input/output names, dtypes, shapes, and normalization/scaling conventions from machine-readable ONNX metadata.
-4. Implement a host-side 480p pipeline with padded 864x480 image preparation, [1,128,1,15,27] posterior handling, [1,128,3,15,27] denoising, decoder [1,3,17,480,864], and a right crop to 854x480. Add unit tests for every layout conversion and crop.
+4. Implement a host-side 480p pipeline with padded 864x480 image preparation; posterior sampling `mean + exp(0.5*logvar)*epsilon` and encoder scale `*0.41407`; [1,128,3,15,27] denoising; decoder input unscale `/0.41407`; decoder output [1,3,17,480,864]; clamp RGB to [-1,1], map to 8-bit, and crop right to 854x480. Add unit tests for each scale, layout conversion, clamp, and crop.
 5. Add an Android emulator test for a tiny ONNX session, then a separate ARM64 test for each real graph. A tiny smoke graph is not evidence that the large model graphs fit or execute.
 6. Profile each real graph on the Poco F4, including peak RAM, sequential session disposal, runtime, thermal behavior, and a complete 17-frame generation. If the peak exceeds safe available memory, stop and evaluate quantization/architecture changes rather than risking app crashes.
 
@@ -104,3 +104,8 @@ Run [52101668581](https://github.com/Vali1370/MobileI2VConsole/actions/runs/5210
 The encoder and decoder report artifacts from the same run also passed. Encoder peak RSS was 4,369,652 KiB (~4.17 GiB); decoder peak RSS was 5,471,952 KiB (~5.22 GiB). These are separate Linux CI process peaks, not simultaneous app memory and not Android measurements.
 
 The decoder's random-latent smoke output ranged from approximately -1.886 to 1.667. Upstream video serialization clamps decoded pixels to [-1,1] before converting to 8-bit output. The Android post-processing must preserve that behavior, then apply the verified visible-width crop; validate it again using actual denoised latents before calling the video path complete.
+
+
+## Confirmed LTX latent scaling convention
+
+The pinned upstream `diffusion/model/builder.py` `vae_encode` branch for the LTX/video VAE samples `latent_dist.sample()` and multiplies by `vae.config.scaling_factor`, falling back to `0.41407`. Its matching `vae_decode` branch divides the transformer latents by the same scaling factor before decoding. The audited encoder ONNX exports raw posterior `mean` and `logvar`; the audited Turbo-VAED decoder ONNX exports the decoder network without the host-side scaling wrapper. Therefore the Android host must explicitly sample and scale the encoder posterior, then unscale the transformer output before decoder inference. This convention is from the pinned upstream inference implementation, not inferred from tensor dimensions.
