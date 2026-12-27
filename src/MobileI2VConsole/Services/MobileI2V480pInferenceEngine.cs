@@ -393,8 +393,9 @@ public sealed class MobileI2V480pInferenceEngine
     {
         progress?.Report(new GenerationProgress
         {
-            Stage = stage,
-            Progress = value,
+            StepName = stage,
+            Progress = 1.0,
+            OverallProgress = value,
             CurrentFrame = 0,
             TotalFrames = OutputFrames
         });
