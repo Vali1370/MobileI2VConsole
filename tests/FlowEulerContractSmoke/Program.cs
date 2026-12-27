@@ -16,6 +16,9 @@ Require(schedule.StepCount == 30, "30-step schedule length");
 Require(schedule.Sigmas.Length == 31, "terminal sigma slot");
 Near(schedule.Sigmas[0], 1f, 1e-6f, "first shifted sigma");
 Near(schedule.Timesteps[0], 1000f, 1e-4f, "first model timestep");
+Near(schedule.Sigmas[1], 0.9882473354f, 1e-6f, "second shifted sigma");
+Near(schedule.Sigmas[14], 0.7630615979f, 1e-6f, "middle shifted sigma");
+Near(schedule.Timesteps[29], 2.994012f, 1e-4f, "last model timestep");
 Near(schedule.Sigmas[^1], 0f, 0f, "terminal sigma");
 
 for (var i = 1; i < schedule.Sigmas.Length; i++)
