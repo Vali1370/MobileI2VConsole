@@ -94,7 +94,8 @@ The corrected LTX encoder audit passed at both small and production shapes:
 - ONNX export and ONNX Runtime CPU parity passed on two samples at production shape.
 - Production maximum absolute errors: mean `1.67e-06`; log-variance `1.43e-05`.
 - Exported encoder posterior graph size: 721,847,909 bytes (~722 MB), unchanged between tested spatial shapes because the graph weights dominate.
-- Peak process RSS during the production PyTorch/export/ORT audit: 5,724,216 KiB (~5.46 GiB). This is a CI process measurement with PyTorch, export, and ORT in one process, not a direct phone RAM estimate. However, it is a serious warning for a 6 GB handset and makes sequential session loading, explicit disposal, and memory profiling mandatory.
+- Instrumented memory snapshots: high-water mark after PyTorch forward was 1,842,412 KiB; ONNX export raised it to 5,703,428 KiB (~5.44 GiB). Current RSS after ORT session creation was 2,918,188 KiB and after parity was 2,948,468 KiB (~2.81 GiB). This process still held the PyTorch model while running ORT, so these are not isolated ORT or Android measurements. The high-water peak is during export; an isolated ORT-only process and actual device profiling are still required.
+- ONNX graph SHA-256: `6c6eab5b1cc0e93dffbb28e5d2887ad27afdf8def94dde403b3b1596d804b1e4`.
 
 The exporter also normalizes negative `Transpose.perm` axes produced by PyTorch `movedim()` into equivalent non-negative axes before ONNX validation. The production 736×1280 encoder graph is now numerically validated on CPU; Android runtime and device memory remain unverified.
 
