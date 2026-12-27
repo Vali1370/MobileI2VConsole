@@ -172,6 +172,7 @@ jobs:
             --output ./artifacts/android-x64
 
       - name: Boot emulator and run C# ONNX Runtime smoke test
+        # Explicit AVD boot keeps diagnostics when the hosted runner has no pre-created device.
         shell: bash
         timeout-minutes: 30
         run: |
