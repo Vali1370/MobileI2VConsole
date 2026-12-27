@@ -243,3 +243,20 @@ inspection/testing and is not an app-ready release.
 Automatic model downloads and the app's generation-ready state remain disabled:
 the three components are not yet integrated into a complete sampling/encoding/
 decoding pipeline, and Android runtime/device inference remains unverified.
+
+
+## Audit-only model bundle
+
+A reproducible bundle containing all three separately validated ONNX graphs,
+their source audit reports, and a generated SHA-256 manifest is available as
+[MobileI2V-ModelBundle-AuditOnly](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52084592657/artifacts/17966101258).
+
+- Total ONNX payload: 2,001,096,046 bytes.
+- Artifact archive: 1,811,773,573 bytes.
+- Artifact SHA-256: `5d772897d7ca2b4a0e41d677b39192a36f01d3111598ecd894a5a2c15d85a9af`.
+- Expires: 2027-01-10 (GitHub Actions artifact retention).
+
+This is an audit-only model bundle, not an app-ready release. The manifest
+explicitly records that Android session inference, Poco F4 execution, and the
+complete end-to-end pipeline have not yet passed. Do not enable automatic
+downloads or mark the app generation-ready based on this bundle alone.
