@@ -37,14 +37,21 @@ jobs:
           python scripts/convert/audit_mobilei2v_checkpoint.py \
             --latent-height 15 --latent-width 27 \
             --report transformer-480p-audit.json
-      - name: Upload transformer report and ONNX
+          cat transformer-480p-audit.json
+      - name: Upload transformer report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: mobilei2v-transformer-480p-audit
-          path: |
-            transformer-480p-audit.json
-            mobilei2v_unet.onnx
+          name: mobilei2v-transformer-480p-report
+          path: transformer-480p-audit.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload transformer ONNX graph
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilei2v-transformer-480p-onnx
+          path: mobilei2v_unet.onnx
           if-no-files-found: warn
           retention-days: 14
 
