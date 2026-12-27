@@ -81,9 +81,9 @@ def main() -> int:
         report["strict_load_passed"] = True
         logging.info("STRICT CHECKPOINT LOAD PASSED")
 
-        # Run a bounded real CPU forward pass with the official weights. The
-        # 8x8 latent grid is smaller than production (23x40), but exercises all
-        # transformer blocks, first-frame conditioning, timestep and flow score.
+        # Run the CPU forward pass with official weights at the fixed 720p
+        # padded latent grid (3x23x40), including first-frame conditioning,
+        # timestep and flow score.
         torch.set_num_threads(2)
         model.eval()
         wrapper = MobileditONNXWrapper(model).eval()
