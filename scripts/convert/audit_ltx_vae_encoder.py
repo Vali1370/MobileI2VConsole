@@ -175,7 +175,28 @@ def main() -> int:
             do_constant_folding=True,
             dynamo=False,
         )
+        # PyTorch's movedim() can export a negative axis in Transpose.perm.
+        # ONNX Runtime requires normalized non-negative permutation indices.
+        # Replacing each negative axis with axis + rank preserves the exact
+        # transpose semantics and makes the graph portable to ORT.
+        graph = onnx.load(str(args.onnx))
+        normalized_transposes = 0
+        for node in graph.graph.node:
+            if node.op_type != "Transpose":
+                continue
+            for attribute in node.attribute:
+                if attribute.name != "perm":
+                    continue
+                permutation = list(attribute.ints)
+                rank = len(permutation)
+                if any(axis < 0 for axis in permutation):
+                    normalized = [axis + rank if axis < 0 else axis for axis in permutation]
+                    del attribute.ints[:]
+                    attribute.ints.extend(normalized)
+                    normalized_transposes += 1
+        onnx.save(graph, str(args.onnx))
         onnx.checker.check_model(str(args.onnx))
+        report["normalized_negative_transpose_axes"] = normalized_transposes
         report["onnx_export_passed"] = True
         report["onnx_size_bytes"] = args.onnx.stat().st_size
 
