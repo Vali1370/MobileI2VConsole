@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Audit the pinned LTX Video-VAE encoder used by MobileI2V.
 
+This script is run by the opt-in [run-ltx-vae-audit] CI job.
+
 This is a bounded CPU compatibility/export test, not an Android runtime test.
 It exports posterior mean/log-variance so the host can sample with an explicit
 noise tensor and apply MobileI2V's external 0.41407 latent scale.
