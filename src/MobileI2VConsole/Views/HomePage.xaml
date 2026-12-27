@@ -97,6 +97,35 @@
                 </VerticalStackLayout>
             </Border>
 
+            <Border StrokeShape="RoundRectangle 12"
+                    Stroke="#607D8B"
+                    StrokeThickness="1"
+                    Padding="14"
+                    BackgroundColor="#202B36">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="Device Runtime Test"
+                           FontSize="16"
+                           FontAttributes="Bold"
+                           TextColor="White" />
+                    <Label Text="Checks whether ONNX Runtime can load and execute a tiny CPU model on this phone. This does not test video generation."
+                           FontSize="12"
+                           TextColor="LightGray" />
+                    <Button x:Name="RunRuntimeTestButton"
+                            Text="Run ONNX Runtime Test"
+                            Clicked="OnRunRuntimeTestClicked"
+                            BackgroundColor="#4A90D9"
+                            TextColor="White"
+                            CornerRadius="8" />
+                    <ActivityIndicator x:Name="RuntimeTestActivity"
+                                       IsRunning="False"
+                                       IsVisible="False" />
+                    <Label x:Name="RuntimeTestResult"
+                           Text="Test has not been run yet."
+                           FontSize="13"
+                           TextColor="LightGray" />
+                </VerticalStackLayout>
+            </Border>
+
             <Button Text="✨ Generate Video"
                     Command="{Binding GenerateCommand}"
                     BackgroundColor="#4A90D9"
