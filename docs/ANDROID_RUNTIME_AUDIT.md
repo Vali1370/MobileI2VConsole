@@ -295,3 +295,51 @@ pass, their multi-gigabyte weights and runtime buffers may exceed the Poco
 F4's 6 GB RAM; reduced spatial activations do not shrink model weights in
 proportion. Android ARM64 session execution and a complete on-device
 generation remain separate release gates.
+
+## 480p CPU compatibility audit results (2026-12-27)
+
+The 480p workflow completed successfully on GitHub Actions run
+[52091566735](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52091566735).
+All three independent jobs passed strict loading (where applicable), CPU
+forward checks, fixed-shape ONNX export/validation, and two ONNX Runtime CPU
+parity samples.
+
+### Transformer
+
+- Official checkpoint loaded with all 196/196 trainable parameters.
+- The deterministic positional buffer was regenerated for the 15×27 patch grid:
+  the checkpoint buffer was 920 positions while the target model's initialized
+  buffer was 1024 positions. No trainable checkpoint parameters were skipped.
+- PyTorch forward passed at [1,128,3,15,27]; output was finite and shape-matched.
+- ONNX structural validation passed; graph size: 1,032.78 MB.
+- Two ONNX Runtime CPU parity samples passed; max absolute errors:
+  6.19888e-06 and 5.00679e-06.
+
+### LTX VAE encoder
+
+- The fixed 480×864 encoder audit completed successfully, including checkpoint
+  loading, PyTorch forward, ONNX export, structural validation and two CPU
+  ONNX Runtime parity samples.
+- The output posterior grid is the target [1,128,1,15,27] (mean and log-variance).
+- This validates the tested CPU graph only; it is not an Android memory or
+  performance result.
+
+### Turbo-VAED decoder
+
+- Strict decoder checkpoint load and CPU forward passed for latent input
+  [1,128,3,15,27].
+- Decoded output matched [1,3,17,480,864]; the explicit right crop passed
+  the shape check for visible [1,3,17,480,854].
+- ONNX graph size: 167,811,745 bytes; SHA-256:
+  14184879bb129884bb175b6cc25d653a667a619ebae5fc21b18a8303b968c693.
+- Two ONNX Runtime CPU parity samples passed; max absolute errors:
+  7.98702e-06 and 7.21216e-06.
+
+These results establish separate CPU compatibility for the three component
+graphs at the proposed 480p geometry. They do NOT establish that the graphs
+can be composed into the complete MobileI2V sampling pipeline, that the model
+weights and runtime buffers fit within 6 GB of Poco F4 RAM, or that Android
+operators and execution providers support every graph. In particular, the
+transformer ONNX graph alone is about 1.03 GB. Android ARM64 session and
+on-device generation tests remain release gates; automatic downloads and
+generation-ready status stay disabled.
