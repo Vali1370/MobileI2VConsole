@@ -156,3 +156,28 @@ The emulator retry [52102316980](https://github.com/Vali1370/MobileI2VConsole/ac
 ## App request defaults
 
 The request model and home-page request builder now default to visible output `854x480`, 17 decoded frames, 17 FPS, and 30 FlowEuler steps. This aligns new requests with the audited 480p profile. It does not activate inference: `AndroidModelBundleVerified` remains false and the legacy orchestrator still must be replaced before the Generate path can run.
+
+
+## Sequential 480p inference engine implementation
+
+The app now contains `MobileI2V480pInferenceEngine.cs`, and `InferenceOrchestrator.cs` routes generation through it. The obsolete 512x512 center-crop, Qwen2 byte-tokenizer, 17-latent-frame tiling and 2-step DDIM implementation has been removed from the orchestrator.
+
+The new engine implements the audited stage order and exact graph interfaces:
+
+1. Preprocess source RGB by resizing directly to `[1,3,1,480,864]`, normalize to [-1,1].
+2. Load `ltx_vae_encoder_480p.onnx`; validate input `image float32 [1,3,1,480,864]` and outputs `posterior_mean` / `posterior_logvar float32 [1,128,1,15,27]`. Sample posterior with Gaussian noise and multiply by 0.41407; unload encoder.
+3. Initialize Gaussian latent `[1,128,3,15,27]`, replacing temporal slot zero independently within each channel. Load `mobilei2v_unet.onnx`; validate inputs `latent`, `timestep`, `flow_score` and output `denoised_latent`; run 30 FlowEuler steps with default flow_score=1.0; unload transformer.
+4. Load `turbo_vaed_decoder_480p.onnx`; validate `latents float32 [1,128,3,15,27]` and `video float32 [1,3,17,480,864]`; decode and unload decoder.
+5. Crop the rightmost 10 columns and convert the 17 RGB frames to RGBA at 854x480.
+
+Only one large ONNX session is requested at a time. Encoder image/posterior arrays are explicitly released before transformer load. This is a memory-aware implementation, not evidence that the full model fits on the target phone. The 480p encoder graph is 721,847,909 bytes, transformer graph 1,082,952,772 bytes, and decoder graph 167,811,745 bytes. The encoder's CPU audit process peaked at 4.18 GiB RSS on a hosted Linux runner while creating/running its session; this is not an Android measurement. The target Poco F4 has 6 GB RAM, so device memory pressure remains a major unverified risk.
+
+The app model manager now lists the three correct fixed-480p artifact names instead of nonexistent Qwen2/old VAE filenames. `AndroidModelBundleVerified` remains false. The app will therefore refuse to load models until Android runtime and end-to-end gates pass. The engine is wired into the orchestrator but is intentionally not runnable yet.
+
+### NCTHW first-frame restoration correction
+
+The denoiser latent layout is `[C,T,H,W]` in contiguous storage. Frame zero is not one contiguous `[C,H,W]` prefix: each channel's temporal block is separated by `T*H*W`. `FlowEulerSchedule.Step` now restores reference pixels per channel at offsets `channel * T * H * W`, and the C# smoke test verifies both channels and generated-frame updates. The first run after this correction intentionally failed because its old test still expected a contiguous prefix; the test was updated to exercise the real NCTHW layout and passed in run [52104939689](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52104939689).
+
+### Emulator AVD directory fix
+
+The emulator retry [52103303313](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52103303313) successfully built the ARM64 APK but the emulator process exited with `Unknown AVD name [mobilei2v-ci]` because the AVD configuration file was not found in the default home directory. The workflow now explicitly sets `ANDROID_AVD_HOME=$HOME/.android/avd`, creates that directory, and checks for `mobilei2v-ci.ini` plus `avdmanager list avd` before boot. Fresh run: [52104807757](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52104807757).
