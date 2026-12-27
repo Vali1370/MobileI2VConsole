@@ -22,7 +22,7 @@ public sealed class MobileI2V480pInferenceEngine
     public const int LatentHeight = 15;
     public const int LatentWidth = 27;
     public const int OutputFrames = 17;
-    public const float VaeScale = 0.41407f;
+    public const float VaeScale = MobileI2VLatentScaling.DefaultScaleFactor;
     public const float DefaultFlowScore = 1.0f;
 
     public const string EncoderModel = "ltx_vae_encoder_480p.onnx";
@@ -218,10 +218,10 @@ public sealed class MobileI2V480pInferenceEngine
         if (mean.Length != expected || logVariance.Length != expected)
             throw new InvalidDataException("VAE posterior output shape does not match the 480p contract.");
 
-        var sampled = new float[expected];
+        var posteriorSample = new float[expected];
         for (var i = 0; i < expected; i++)
-            sampled[i] = (mean[i] + MathF.Exp(0.5f * logVariance[i]) * NextGaussian()) * VaeScale;
-        return sampled;
+            posteriorSample[i] = mean[i] + MathF.Exp(0.5f * logVariance[i]) * NextGaussian();
+        return MobileI2VLatentScaling.ScalePosteriorSample(posteriorSample, VaeScale);
     }
 
     private static float[] InitializeLatent(float[] referenceLatent)
@@ -266,8 +266,11 @@ public sealed class MobileI2V480pInferenceEngine
 
     private static float[] RunDecoder(InferenceSession session, float[] latent)
     {
+        // MobileI2V scales posterior samples before denoising; the upstream
+        // video-vae decode path divides by the same LTX scaling factor first.
+        var decoderLatents = MobileI2VLatentScaling.UnscaleForDecoder(latent, VaeScale);
         var tensor = new DenseTensor<float>(
-            latent, new[] { 1, Channels, LatentFrames, LatentHeight, LatentWidth });
+            decoderLatents, new[] { 1, Channels, LatentFrames, LatentHeight, LatentWidth });
         var input = NamedOnnxValue.CreateFromTensor("latents", tensor);
         using var results = session.Run(new[] { input });
         return GetFloatOutput(results, "video", 1 * 3 * OutputFrames * Height * WorkingWidth);
