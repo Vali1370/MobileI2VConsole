@@ -96,7 +96,19 @@ public class ModelManagerService : IModelManager, IDisposable
         if (_ortEnv == null || _ortEnv.IsInvalid)
             _ortEnv = OrtEnv.Instance();
 
-        using var opts = new SessionOptions();
+        using var opts = new SessionOptions
+        {
+            // Large 480p graphs are loaded one at a time on memory-constrained
+            // phones. Keep execution deterministic and avoid retaining ORT's
+            // CPU arena/pattern caches between graph stages. This is a
+            // conservative starting profile, not a guarantee that 6 GB devices
+            // can hold the model's peak working set.
+            IntraOpNumThreads = 2,
+            InterOpNumThreads = 1,
+            ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
+            EnableCpuMemArena = false,
+            EnableMemoryPattern = false
+        };
         var session = new InferenceSession(modelPath, opts);
 
         // A successful ONNX parse alone is not sufficient to mark a model ready.
