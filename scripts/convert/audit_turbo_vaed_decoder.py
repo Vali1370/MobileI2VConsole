@@ -188,6 +188,7 @@ def main() -> int:
         report["normalized_negative_transpose_axes"] = normalize_transpose_axes(args.onnx)
         report["onnx_export_passed"] = True
         report["onnx_size_bytes"] = args.onnx.stat().st_size
+        report["onnx_sha256"] = sha256_file(args.onnx)
         report["rss_after_onnx_export"] = memory_snapshot()
 
         options = ort.SessionOptions()
