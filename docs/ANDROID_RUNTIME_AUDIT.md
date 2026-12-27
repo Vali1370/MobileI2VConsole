@@ -118,7 +118,15 @@ Official references:
 - Android NNAPI provider: https://onnxruntime.ai/docs/execution-providers/NNAPI-ExecutionProvider.html
 - Android XNNPACK provider: https://onnxruntime.ai/docs/execution-providers/Xnnpack-ExecutionProvider.html
 
-The .NET package is already referenced by the app, but Android native packaging, ARM64 session creation, and inference on the actual 1.06 GB transformer graph are not yet verified.
+The .NET package is already referenced by the app. ARM64 native packaging is now verified: GitHub Actions run
+[52080790459](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52080790459)
+built the MAUI APK and confirmed that `lib/arm64-v8a/libonnxruntime.so`
+(20,001,880 bytes) and the shared-provider library are present. The APK
+artifact is
+[MobileI2V-Android-ARM64-APK](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52080790459/artifacts/17964088794).
+This confirms native-library packaging, not `InferenceSession` creation or
+model inference. ARM64 session creation and inference on the 1.06 GB
+transformer graph remain unverified.
 
 ## Poco F4 feasibility and export strategy
 
