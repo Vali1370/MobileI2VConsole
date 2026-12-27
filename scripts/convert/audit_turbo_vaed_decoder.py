@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import logging
 import resource
@@ -17,7 +18,13 @@ import onnxruntime as ort
 import torch
 from huggingface_hub import hf_hub_download
 
-from models.turbo_vaed_decoder import TurboVAEDecoder
+_decoder_path = Path(__file__).with_name("models") / "turbo_vaed_decoder.py"
+_decoder_spec = importlib.util.spec_from_file_location("turbo_vaed_decoder", _decoder_path)
+if _decoder_spec is None or _decoder_spec.loader is None:
+    raise ImportError(f"Cannot load Turbo-VAED decoder module from {_decoder_path}")
+_decoder_module = importlib.util.module_from_spec(_decoder_spec)
+_decoder_spec.loader.exec_module(_decoder_module)
+TurboVAEDecoder = _decoder_module.TurboVAEDecoder
 
 
 REPO_ID = "hustvl/Turbo-VAED"
