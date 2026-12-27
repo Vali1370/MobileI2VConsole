@@ -186,3 +186,10 @@ The emulator retry [52103303313](https://github.com/Vali1370/MobileI2VConsole/ac
 ## LTX latent scale inverse verified from upstream decode path
 
 A final audit of the pinned upstream `diffusion/model/builder.py` confirmed both sides of the external VAE scaling: `vae_encode` multiplies sampled posterior latents by `0.41407`, while the `video-vae` branch in `vae_decode` divides the denoised latent by `vae.config.scaling_factor` before decoding. The Android engine now applies the inverse scale before passing `latents` to `turbo_vaed_decoder_480p.onnx`. Shared helper `MobileI2VLatentScaling.cs` implements both directions, and the .NET contract harness checks the round-trip on representative positive and negative values. This is separate from the decoder ONNX parity audit, which validates the decoder graph given its already-prepared input tensor.
+
+
+## Emulator acceleration blocker and runner migration
+
+The AVD path fix is now verified: the emulator job created `$HOME/.android/avd/mobilei2v-ci.ini` and `avdmanager list avd` recognized the device. The next failure was host capability, not AVD configuration: the Linux runner had no `/dev/kvm`, and the Android x86_64 emulator exited with `x86_64 emulation currently requires hardware acceleration`. The current smoke workflow therefore moved the emulator job to GitHub's Intel macOS 15 runner (`macos-15-intel`), uses its Android SDK at `/Users/runner/Library/Android/sdk`, and runs `emulator -accel-check` before boot. Fresh run: [52105883482](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52105883482). This is still only a tiny synthetic ONNX Runtime session test.
+
+The preceding run [52105304513](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52105304513) built and verified the ARM64 APK successfully (artifact [17974452341](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52105304513/artifacts/17974452341)); only its x86_64 emulator job failed due missing KVM.
