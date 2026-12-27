@@ -103,11 +103,16 @@ def main() -> int:
                         help="Decoded output frame count; must be 1 + 8k (small audit defaults to 1)")
     parser.add_argument("--latent-height", type=int, default=8)
     parser.add_argument("--latent-width", type=int, default=8)
+    parser.add_argument("--visible-width", type=int, default=None,
+                        help="Optional right-cropped output width, e.g. 854 for 480p")
     args = parser.parse_args()
     if args.frames < 1 or (args.frames - 1) % 8:
         parser.error("--frames must be 1 + 8k, e.g. 1, 9 or 17")
     if args.latent_height < 1 or args.latent_width < 1:
         parser.error("latent height and width must be positive")
+    decoded_width = args.latent_width * 32
+    if args.visible_width is not None and not 1 <= args.visible_width <= decoded_width:
+        parser.error("--visible-width must be within the decoded width")
 
     latent_frames = (args.frames - 1) // 8 + 1
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -118,8 +123,12 @@ def main() -> int:
         "weights_sha256_expected": WEIGHTS_SHA256,
         "latent_input_shape": [1, 128, latent_frames, args.latent_height, args.latent_width],
         "expected_video_shape": [
-            1, 3, args.frames, args.latent_height * 32, args.latent_width * 32
+            1, 3, args.frames, args.latent_height * 32, decoded_width
         ],
+        "visible_video_shape_after_right_crop": (
+            [1, 3, args.frames, args.latent_height * 32, args.visible_width]
+            if args.visible_width is not None else None
+        ),
         "strict_decoder_load_passed": False,
         "forward_passed": False,
         "onnx_export_passed": False,
@@ -165,6 +174,14 @@ def main() -> int:
         report["video_shape"] = list(reference.shape)
         report["video_dtype"] = str(reference.dtype)
         report["video_range"] = [float(reference.min()), float(reference.max())]
+        if args.visible_width is not None:
+            visible = reference[..., :args.visible_width]
+            if list(visible.shape) != report["visible_video_shape_after_right_crop"]:
+                raise RuntimeError("Right-cropped visible video shape does not match the requested output")
+            report["visible_crop_shape_check_passed"] = True
+            del visible
+        else:
+            report["visible_crop_shape_check_passed"] = None
 
         # The full decoded video is large; release the reference output before
         # tracing and exporting to avoid retaining an unnecessary 600+ MB tensor.
