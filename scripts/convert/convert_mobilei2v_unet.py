@@ -221,7 +221,7 @@ def export_to_onnx(
     export_height, export_width = export_spatial_size
     latent = torch.randn(1, 128, 3, export_height, export_width, device=device, dtype=torch_dtype)
     text_emb = torch.randn(1, 1, 300, 896, device=device, dtype=torch_dtype)
-    timestep = torch.randint(0, 1000, (1,), device=device, dtype=torch.long)
+    timestep = torch.tensor([500.0], device=device, dtype=torch.float32)
     flow_score = torch.tensor([2.0], device=device, dtype=torch_dtype)
 
     dummy_inputs = {
@@ -263,6 +263,17 @@ def export_to_onnx(
         providers=["CPUExecutionProvider"],
     )
     logger.info("ONNX Runtime verification provider: %s", session.get_providers()[0])
+    graph_inputs = {item.name: item for item in session.get_inputs()}
+    if "timestep" not in graph_inputs or graph_inputs["timestep"].type != "tensor(float)":
+        actual_type = graph_inputs["timestep"].type if "timestep" in graph_inputs else "missing"
+        raise RuntimeError(
+            "FlowMatchEulerDiscreteScheduler supplies float32 timesteps; "
+            f"ONNX timestep input must be tensor(float), got {actual_type}"
+        )
+    logger.info(
+        "ONNX graph input metadata: %s",
+        {name: {"type": item.type, "shape": item.shape} for name, item in graph_inputs.items()},
+    )
 
     for sample_index, seed in enumerate((2026, 2027), start=1):
         generator = torch.Generator(device=device).manual_seed(seed)
@@ -273,7 +284,7 @@ def export_to_onnx(
         text_emb_verify = torch.randn(
             1, 1, 300, 896, generator=generator, device=device, dtype=torch_dtype
         )
-        timestep_verify = torch.tensor([500 + sample_index * 100], device=device, dtype=torch.long)
+        timestep_verify = torch.tensor([500.0 + sample_index * 100.0], device=device, dtype=torch.float32)
         flow_score_verify = torch.tensor([2.0 + sample_index * 0.1], device=device, dtype=torch_dtype)
 
         with torch.no_grad():
