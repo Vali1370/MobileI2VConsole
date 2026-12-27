@@ -14,7 +14,7 @@
 
 This repository does **not** yet contain a verified, end-to-end Android image-to-video generator. The model-download gate is intentionally closed. Do not run the legacy `convert_all.py` instructions below or expect the four old ONNX download URLs to work; those names and tensor shapes do not match the official MobileI2V deployment contract.
 
-**Verified:** the official `hybrid_371.pth` transformer checkpoint was strictly loaded, run through a CPU forward pass at the fixed 720p latent shape `[1,128,3,23,40]`, exported to a 1.06 GB ONNX graph, and compared against ONNX Runtime CPU on two samples. See the [audit workflow](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52008725360) and [runtime audit notes](docs/ANDROID_RUNTIME_AUDIT.md).
+**Verified:** the official `hybrid_371.pth` transformer checkpoint was strictly loaded, run through a CPU forward pass at the fixed 720p latent shape `[1,128,3,23,40]`, exported to a 1.06 GB ONNX graph, and compared against ONNX Runtime CPU on two samples. The ARM64 MAUI APK also builds and includes `libonnxruntime.so`. See the [transformer audit](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52008725360), [ARM64 APK build](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52080790459), and [runtime audit notes](docs/ANDROID_RUNTIME_AUDIT.md).
 
 **Still unverified:** LTX VAE image encoding, Turbo-VAED-LTX video decoding, the complete sampling pipeline, Android ARM64 session creation, Poco F4 memory/performance, and on-device video output. The app must not claim generation-ready until these gates pass.
 
