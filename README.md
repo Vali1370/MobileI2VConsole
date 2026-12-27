@@ -14,9 +14,9 @@
 
 This repository does **not** yet contain a verified, end-to-end Android image-to-video generator. The model-download gate is intentionally closed. Do not run the legacy `convert_all.py` instructions below or expect the four old ONNX download URLs to work; those names and tensor shapes do not match the official MobileI2V deployment contract.
 
-**Verified:** the official `hybrid_371.pth` transformer checkpoint was strictly loaded, run through a CPU forward pass at the fixed 720p latent shape `[1,128,3,23,40]`, exported to a 1.06 GB ONNX graph, and compared against ONNX Runtime CPU on two samples. The ARM64 MAUI APK also builds and includes `libonnxruntime.so`. See the [transformer audit](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52008725360), [ARM64 APK build](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52080790459), and [runtime audit notes](docs/ANDROID_RUNTIME_AUDIT.md).
+**Verified:** the official `hybrid_371.pth` transformer checkpoint passed PyTorch/ONNX CPU parity at the fixed 720p latent shape `[1,128,3,23,40]`; the pinned LTX VAE encoder passed strict loading, a 256×256 CPU forward, ONNX export and ONNX Runtime parity; and the ARM64 MAUI APK builds with `libonnxruntime.so` packaged. See the [transformer audit](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52008725360), [LTX VAE encoder audit](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52081255198), [ARM64 APK build](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52080790459), and [runtime audit notes](docs/ANDROID_RUNTIME_AUDIT.md).
 
-**Still unverified:** LTX VAE image encoding, Turbo-VAED-LTX video decoding, the complete sampling pipeline, Android ARM64 session creation, Poco F4 memory/performance, and on-device video output. The app must not claim generation-ready until these gates pass.
+**Still unverified:** production 736×1280 LTX VAE encoding (the small 256×256 audit passed), Turbo-VAED-LTX video decoding, the complete sampling pipeline, Android `InferenceSession` execution, Poco F4 memory/performance, and on-device video output. The app must not claim generation-ready until these gates pass.
 
 ## Overview
 
