@@ -116,9 +116,18 @@ The pinned decoder checkpoint also passed its first small CPU/ONNX audit in
 - Decoder ONNX graph size: 167,796,230 bytes (~168 MB).
 - Peak process RSS: 1,205,668 KiB (~1.15 GiB).
 
-A separate production audit is now testing the full 17-frame padded 720p contract:
-latent `[1,128,3,23,40]` to video `[1,3,17,736,1280]`. The small audit
-does not establish production-video decoding or Android execution.
+The full production decoder audit passed in
+[run 52082573369](https://github.com/Vali1370/MobileI2VConsole/actions/runs/52082573369):
+
+- Input latent: `[1,128,3,23,40]`.
+- Decoded output: `[1,3,17,736,1280]`.
+- ONNX export and two ONNX Runtime CPU parity samples passed.
+- Maximum absolute errors: `5.25e-06` and `5.01e-06`.
+- Production decoder graph size: 167,811,745 bytes (~168 MB).
+- Peak process RSS for the combined PyTorch/export/ORT audit: 11,594,716 KiB (~11.06 GiB). This is not a direct Android runtime measurement, but it is a major memory warning. The audit now records RSS after loading, forward, export, ORT session creation, and ORT inference so the peak stage can be isolated. The Android implementation must not load all model sessions at once.
+- Random-latent decoder output ranged outside [-1, 1]; the final video conversion path must be checked with real transformer latents before selecting clipping/normalization behavior.
+
+This validates the full fixed 17-frame 720p decoder graph on CI CPU, not Android execution or fit on the 6 GB Poco F4.
 
 Sources:
 - MobileI2V inference configuration:
