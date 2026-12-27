@@ -61,4 +61,11 @@ for (var channel = 0; channel < channels; channel++)
         $"terminal Euler update c={channel}, t=1");
 }
 
+var unscaledPosterior = new[] { -2f, -0.5f, 0f, 0.25f, 1f, 3f };
+var scaledPosterior = MobileI2VLatentScaling.ScalePosteriorSample(unscaledPosterior);
+var decoderInput = MobileI2VLatentScaling.UnscaleForDecoder(scaledPosterior);
+for (var i = 0; i < unscaledPosterior.Length; i++)
+    Near(decoderInput[i], unscaledPosterior[i], 1e-6f,
+        $"LTX encoder/decoder scale round trip index={i}");
+
 Console.WriteLine("FLOW_EULER_CONTRACT_PASS");
