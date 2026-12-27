@@ -157,7 +157,7 @@ jobs:
           set -o pipefail
           "$SDKMANAGER" --install \
             "platform-tools" "emulator" "platforms;android-30" \
-            "build-tools;36.0.0" "system-images;android-30;google_apis;x86_64"
+            "build-tools;36.0.0" "system-images;android-35;google_apis;x86_64"
 
       - name: Install .NET MAUI Android workload
         run: dotnet workload install maui-android
@@ -210,7 +210,7 @@ jobs:
           nohup "$ANDROID_HOME/emulator/emulator" \
             -avd mobilei2v-ci \
             -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim \
-            -no-snapshot -wipe-data -memory 2048 -cores 2 $ACCEL \
+            -no-snapshot -wipe-data -memory 3072 -cores 4 $ACCEL \
             > "$RUNNER_TEMP/mobilei2v-emulator.log" 2>&1 &
           EMULATOR_PID=$!
           echo "Emulator PID: $EMULATOR_PID"
@@ -257,10 +257,29 @@ jobs:
             exit 1
           fi
 
+          # sys.boot_completed can become 1 before PackageManager is responsive.
+          # Wait for the package service and recover the adb transport before install.
+          adb -s emulator-5554 wait-for-device
+          PACKAGE_READY=0
+          for attempt in $(seq 1 90); do
+            if adb -s emulator-5554 shell cmd package list packages >/dev/null 2>&1; then
+              PACKAGE_READY=1
+              break
+            fi
+            adb reconnect offline >/dev/null 2>&1 || true
+            sleep 2
+          done
+          if [ "$PACKAGE_READY" -ne 1 ]; then
+            echo "Android PackageManager did not become responsive."
+            adb -s emulator-5554 shell getprop || true
+            adb -s emulator-5554 logcat -d -b all -t 1200 > "$RUNNER_TEMP/mobilei2v-logcat.txt" || true
+            exit 1
+          fi
+
           adb -s emulator-5554 shell input keyevent 82 || true
           APK="$(find ./artifacts/android-x64 -type f -name "*.apk" -print -quit)"
           test -n "$APK"
-          adb -s emulator-5554 install -r "$APK"
+          adb -s emulator-5554 install --no-streaming -r "$APK"
           adb -s emulator-5554 logcat -c
           adb -s emulator-5554 shell monkey -p com.mobilei2v.console 1
 
@@ -278,7 +297,7 @@ jobs:
           done
 
           adb -s emulator-5554 logcat -d | grep "MobileI2VOrtSmoke" || true
-          adb -s emulator-5554 logcat -d -t 500 || true
+          adb -s emulator-5554 logcat -d -b all -t 1200 > "$RUNNER_TEMP/mobilei2v-logcat.txt" || true
           echo "Timed out waiting for Android ONNX Runtime smoke result."
           exit 1
 
@@ -287,6 +306,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: MobileI2V-Emulator-Diagnostics
-          path: ${{ runner.temp }}/mobilei2v-emulator.log
+          path: |
+            ${{ runner.temp }}/mobilei2v-emulator.log
+            ${{ runner.temp }}/mobilei2v-logcat.txt
           if-no-files-found: warn
           retention-days: 7
