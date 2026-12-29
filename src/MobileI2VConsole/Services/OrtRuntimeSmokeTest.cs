@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Maui.Storage;
 using Microsoft.ML.OnnxRuntime;
@@ -45,8 +46,34 @@ internal static class OrtRuntimeSmokeTest
         }
         catch (Exception exception)
         {
+            // NativeMethods often wraps the actionable loader error (for example
+            // DllNotFoundException or EntryPointNotFoundException) in a
+            // TypeInitializationException. Preserve the full chain so a device
+            // report identifies the missing native dependency or symbol.
             Android.Util.Log.Error(LogTag, $"ANDROID_ORT_SMOKE_FAIL {exception}");
-            return $"FAIL — {exception.GetType().Name}: {exception.Message}";
+            return $"FAIL — {FormatExceptionChain(exception)}";
         }
+    }
+
+    private static string FormatExceptionChain(Exception exception)
+    {
+        var message = new StringBuilder();
+        var current = exception;
+        var depth = 0;
+
+        while (current != null && depth < 5)
+        {
+            if (depth > 0)
+                message.Append(" → ");
+
+            message.Append(current.GetType().Name);
+            if (!string.IsNullOrWhiteSpace(current.Message))
+                message.Append(": ").Append(current.Message);
+
+            current = current.InnerException;
+            depth++;
+        }
+
+        return message.ToString();
     }
 }
