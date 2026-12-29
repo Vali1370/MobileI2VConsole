@@ -90,18 +90,25 @@ jobs:
             --no-restore \
             -p:AndroidPackageFormat=apk
 
-      - name: Verify APK output and ONNX Runtime ARM64 native library
+      - name: Verify APK output and Android-compatible ONNX Runtime ARM64 library
         shell: bash
         run: |
+          set -euo pipefail
           APK="$(find src/MobileI2VConsole/bin/Debug/net10.0-android -type f -name "*.apk" -print -quit)"
           test -n "$APK"
           echo "APK: $APK"
-          echo "Packaged ARM64 native libraries:"
-          unzip -l "$APK" | grep -E "lib/arm64-v8a/.*\.so$" || true
-          unzip -l "$APK" | grep -q "lib/arm64-v8a/libonnxruntime.so" || {
-            echo "::error::The ARM64 APK does not contain libonnxruntime.so."
+          unzip -l "$APK" | grep -E "lib/arm64-v8a/.*\\.so$" || true
+          TMP="$(mktemp -d)"
+          unzip -p "$APK" lib/arm64-v8a/libonnxruntime.so > "$TMP/libonnxruntime.so"
+          test -s "$TMP/libonnxruntime.so"
+          readelf -d "$TMP/libonnxruntime.so" | tee "$TMP/needed.txt"
+          grep -q "Shared library: \\[liblog.so\\]" "$TMP/needed.txt"
+          grep -q "Shared library: \\[libc.so\\]" "$TMP/needed.txt"
+          if grep -Eq "libdl\\.so\\.2|librt\\.so\\.1|libc\\.so\\.6|ld-linux-aarch64" "$TMP/needed.txt"; then
+            echo "::error::Linux/glibc ONNX Runtime binary was packaged for Android."
             exit 1
-          }
+          fi
+          echo "ANDROID_BIONIC_ONNXRUNTIME_LIBRARY_PASS"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
