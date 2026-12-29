@@ -22,19 +22,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- App Icon -->
     <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appicon.svg" Color="#1A1A2E" />
-
-    <!-- Splash Screen -->
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#1A1A2E" BaseSize="128,128" />
-
-    <!-- Images -->
     <MauiImage Include="Resources\Images\*" />
-
-    <!-- Custom Fonts -->
     <MauiFont Include="Resources\Fonts\*" />
-
-    <!-- Raw Assets -->
     <MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="Resources\Raw\PromptTemplates.json" />
   </ItemGroup>
@@ -47,5 +38,23 @@
     <PackageReference Include="CommunityToolkit.Maui.MediaElement" Version="10.0.0" />
     <PackageReference Include="SkiaSharp" Version="4.148.0" />
   </ItemGroup>
+
+  <!--
+    Android must load the Bionic-compatible native library from ONNX Runtime's
+    Android AAR. NuGet also exposes linux-arm64 native assets; when both map
+    to lib/arm64-v8a/libonnxruntime.so, XA4301 can discard the Android AAR
+    copy and leave the incompatible Linux/glibc binary in the APK.
+    Remove only Linux RID assets before Android resolves the AAR JNI libraries.
+  -->
+  <Target Name="RemoveLinuxOnnxRuntimeNativeAssetsForAndroid"
+          AfterTargets="ResolvePackageAssets"
+          Condition="$([System.String]::Copy('$(TargetFramework)').Contains('-android'))">
+    <ItemGroup>
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)"
+                            Condition="$([System.String]::Copy('%(NativeCopyLocalItems.PathInPackage)').Contains('linux-'))" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="$([System.String]::Copy('%(ResolvedFileToPublish.PathInPackage)').Contains('linux-'))" />
+    </ItemGroup>
+  </Target>
 
 </Project>
